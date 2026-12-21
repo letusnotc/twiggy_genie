@@ -65,6 +65,52 @@ Real users: `POST /api/auth/signup` or `/api/auth/login` returns a session token
 - Every request resolves the user from the token; no endpoint accepts a user id.
 - Rate limits: signup 5/min, login 10/min, eval token 30/min, everything else 120/min per IP.
 
+## MCP server
+
+Remote Streamable HTTP at **`/mcp`** (stateless, JSON responses), built with the official MCP
+Python SDK. Every request needs `Authorization: Bearer <token>` (an eval token or a user's MCP
+token); without one the server answers `401` before any MCP processing. Requests from a browser
+`Origin` outside `CORS_ORIGINS` get `403`.
+
+| Tool | What |
+|---|---|
+| `get_profile` | diet, allergens, city, budget, address |
+| `search_restaurants` | open restaurants in the user's city with up to 3 matching dishes each (+ ETA) |
+| `get_menu` | a restaurant's dishes that fit the profile |
+| `add_to_cart` | add a dish; refuses unsafe dishes and closed restaurants |
+| `update_cart_item` | set a quantity ("make it two"); 0 removes ("swap the paneer") |
+| `clear_cart`, `view_cart` | |
+| `preview_order` | checks the cart, returns `confirmation_id` (10 min, single use) |
+| `place_order` | needs that `confirmation_id`; `acknowledge_high_value` above ₹2,000 / budget |
+| `track_order`, `cancel_order` | `track_order` without an id shows the latest order |
+
+All tools have typed input and output schemas and read-only/destructive annotations. Refusals
+are tool errors whose text starts with the stable code, e.g. `unsafe_dish: ...`.
+
+### Try it
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:8000/api/eval/token \
+  -H "Content-Type: application/json" -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru"}' \
+  | python -c "import sys,json;print(json.load(sys.stdin)['token'])")
+npx @modelcontextprotocol/inspector   # Transport: Streamable HTTP, URL: http://localhost:8000/mcp,
+                                      # Authentication: Bearer token = $TOKEN
+```
+
+Cursor (`~/.cursor/mcp.json`):
+
+```json
+{ "mcpServers": { "twiggy": { "url": "https://<backend>/mcp",
+  "headers": { "Authorization": "Bearer tg_..." } } } }
+```
+
+Claude Desktop (`claude_desktop_config.json`, via the `mcp-remote` bridge):
+
+```json
+{ "mcpServers": { "twiggy": { "command": "npx",
+  "args": ["mcp-remote", "https://<backend>/mcp", "--header", "Authorization:Bearer tg_..."] } } }
+```
+
 ## Commerce API
 
 All endpoints take `Authorization: Bearer <token>` (session, MCP or eval token).
