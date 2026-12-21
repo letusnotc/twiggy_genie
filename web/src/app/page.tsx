@@ -1,6 +1,8 @@
 /* Landing page: layout from the Canva "Green and Cream Retro Nostalgia Food Website" design,
    with Twiggy copy and our own mascots. */
-import { Blob, CheckerBand, Display, Doodle, Mascot, PhotoFrame, Pill, ScriptTitle, Underline } from "@/components/ds";
+import Link from "next/link";
+
+import { Blob, CheckerBand, Display, Doodle, Mascot, PhotoFrame, ScriptTitle, Underline, pillClass } from "@/components/ds";
 
 const asks = [
   ["\u201cSomething spicy under \u20b9300\u201d", "The hottest picks that fit your budget and arrive fast."],
@@ -110,7 +112,7 @@ export default function Home() {
                 </li>
               ))}
             </ul>
-            <Pill className="mt-10 w-full sm:w-auto">Start chatting</Pill>
+            <Link href="/chat" className={pillClass("cream", "mt-10 w-full sm:w-auto")}>Start chatting</Link>
           </div>
         </div>
       </section>
