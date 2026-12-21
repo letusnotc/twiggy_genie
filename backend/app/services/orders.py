@@ -7,6 +7,7 @@ that is in the basket now.
 
 import secrets
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, select
@@ -23,8 +24,9 @@ from app.commerce_schemas import (
 from app.config import get_settings
 from app.models import CartItem, Dish, Order, OrderPreview, Restaurant, User
 from app.services import cart as cart_svc
+from app.services.catalog import avoided
 from app.services.errors import CommerceError, not_found
-from app.services.guardrails import dish_violations, needs_high_value_ack
+from app.services.guardrails import accepts_orders, dish_violations, needs_high_value_ack
 
 PREVIEW_TTL = timedelta(minutes=10)
 CANCELLABLE: set[OrderStatus] = {"PLACED", "ACCEPTED"}
@@ -34,7 +36,9 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _check_cart_is_orderable(db: Session, user: User) -> Restaurant:
+def _check_cart_is_orderable(
+    db: Session, user: User, avoid_allergens: Sequence[str] = ()
+) -> Restaurant:
     """Re-run every rule against the current cart: profile or menu may have changed."""
     rows = db.execute(
         select(Dish).join(CartItem, CartItem.dish_id == Dish.id).where(CartItem.user_id == user.id)
@@ -44,10 +48,13 @@ def _check_cart_is_orderable(db: Session, user: User) -> Restaurant:
         raise CommerceError("empty_cart", "Your cart is empty")
     rest = db.get(Restaurant, dishes[0].restaurant_id)
     assert rest is not None  # noqa: S101 - FK guarantees it
-    if not rest.is_open:
+    if not accepts_orders(rest):
         raise CommerceError("restaurant_closed", f"{rest.name} is closed and can't take orders")
+    if rest.city != user.city:  # the profile's city changed after the dishes were added
+        raise CommerceError("out_of_area", f"{rest.name} doesn't deliver to {user.city}")
+    avoid = avoided(user, avoid_allergens)
     for d in dishes:
-        reasons = dish_violations(user.diet, user.allergens, d)
+        reasons = dish_violations(user.diet, avoid, d)
         if reasons:
             raise CommerceError(
                 "unsafe_dish", f"{d.name} can't be ordered: {'; '.join(reasons)}", 422
@@ -55,16 +62,23 @@ def _check_cart_is_orderable(db: Session, user: User) -> Restaurant:
     return rest
 
 
-def preview(db: Session, user: User) -> PreviewOut:
-    rest = _check_cart_is_orderable(db, user)
+def preview(
+    db: Session,
+    user: User,
+    avoid_allergens: Sequence[str] = (),
+    max_total: int | None = None,
+) -> PreviewOut:
+    """`avoid_allergens` and `max_total` are limits the user stated in chat (a total above
+    max_total needs the same second yes as one above ₹2,000)."""
+    rest = _check_cart_is_orderable(db, user, avoid_allergens)
     cart = cart_svc.view(db, user)
     assert cart.eta_minutes is not None  # noqa: S101 - non-empty cart has an ETA
-    high_value = needs_high_value_ack(cart.total, user.budget)
+    high_value = needs_high_value_ack(cart.total, user.budget, max_total)
     p = OrderPreview(
         id="cnf_" + secrets.token_urlsafe(18),
         user_id=user.id,
         restaurant_id=rest.id,
-        cart_hash=cart_svc.cart_hash(cart),
+        cart_hash=cart_svc.cart_hash(cart, user.address),
         items=[i.model_dump() for i in cart.items],
         total=cart.total,
         prep_minutes=max(i.prep_minutes for i in cart.items),
@@ -76,9 +90,10 @@ def preview(db: Session, user: User) -> PreviewOut:
     db.commit()
     msg = f"Show this to the user and place the order only after they say yes. Total ₹{p.total}."
     if high_value:
+        limit = f" or their ₹{max_total} limit" if max_total is not None else ""
         msg += (
-            f" This is above ₹2,000 or the user's ₹{user.budget} budget: ask them to confirm "
-            "this amount explicitly, then pass acknowledge_high_value=true."
+            f" This is above ₹2,000, the user's ₹{user.budget} budget{limit}: ask them to "
+            "confirm this amount explicitly, then pass acknowledge_high_value=true."
         )
     return PreviewOut(
         confirmation_id=p.id,
@@ -113,9 +128,11 @@ def place(db: Session, user: User, body: PlaceOrderIn) -> OrderOut:
             "confirmation_expired", "This confirmation id expired. Preview the order again."
         )
     _check_cart_is_orderable(db, user)
-    if cart_svc.cart_hash(cart_svc.view(db, user)) != p.cart_hash:
+    if cart_svc.cart_hash(cart_svc.view(db, user), user.address) != p.cart_hash:
         raise CommerceError(
-            "cart_changed", "The cart changed after the preview. Preview it again and re-confirm."
+            "cart_changed",
+            "The cart or delivery address changed after the preview. Preview it again and "
+            "re-confirm.",
         )
     if p.requires_high_value_ack and not body.acknowledge_high_value:
         raise CommerceError(

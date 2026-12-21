@@ -1,13 +1,15 @@
 """POST /api/chat: one Genie turn, streamed as Server-Sent Events.
 
 Events (each `event: <type>` + JSON `data`): conversation, text_delta, text, tool_call,
-tool_result, cart, clarify, preview, order, error, done.
+tool_result, cart, clarify, confirm_action, preview, order, error, done.
+
+GET /api/chat/{id}: the conversation's visible messages, so a page reload can restore them.
 """
 
 import json
 import uuid
 from collections.abc import AsyncIterator
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
@@ -81,3 +83,29 @@ async def chat(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.get("/chat/{conversation_id}")
+async def get_conversation(
+    conversation_id: uuid.UUID, p: Principal = Depends(current_principal)
+) -> dict[str, Any]:
+    sessions = db_module.get_sessionmaker()
+
+    def load() -> dict[str, Any] | None:
+        with sessions() as db:
+            conv = db.get(Conversation, conversation_id)
+            if conv is None or conv.user_id != p.user.id:
+                return None
+            messages = [
+                {"role": "user" if c["role"] == "user" else "genie", "text": part["text"]}
+                for c in conv.history
+                for part in c.get("parts", [])
+                if part.get("text") and not part.get("thought")
+            ]
+            pending = (conv.pending or {}).get("kind", "order") if conv.pending else None
+            return {"id": str(conv.id), "messages": messages, "pending": pending}
+
+    out = await run_in_threadpool(load)
+    if out is None:
+        raise not_found("conversation")  # also for other users' conversations
+    return out

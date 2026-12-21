@@ -1,8 +1,9 @@
+import re
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, EmailStr, Field, model_validator
 
 Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
 
@@ -92,6 +93,37 @@ Allergens = Annotated[list[Allergen], BeforeValidator(normalize_allergens), Fiel
 Budget = Annotated[int, Field(ge=0, le=100_000)]
 
 
+# Places outside our six cities that people often type into an address. shortcut: a word
+# list, not geocoding; replace when real address lookup exists.
+_UNSERVED_PLACES = {
+    "noida", "gurgaon", "gurugram", "ghaziabad", "faridabad", "kolkata", "calcutta",
+    "ahmedabad", "jaipur", "lucknow", "chandigarh", "kochi", "cochin", "indore", "bhopal",
+    "nagpur", "surat", "patna", "goa", "mysuru", "mysore", "coimbatore", "visakhapatnam",
+    "vizag", "bhubaneswar", "kanpur", "vadodara",
+}  # fmt: skip
+
+
+def address_city_conflict(address: str, city: str) -> str | None:
+    """The place an address names if it isn't the chosen city (we deliver within the city)."""
+    text = address.lower()
+    names = {c.lower(): c for c in CITY_CENTERS} | _CITY_ALIASES
+    for place, canonical in names.items():
+        if canonical != city and re.search(rf"\b{re.escape(place)}\b", text):
+            return canonical
+    for place in sorted(_UNSERVED_PLACES):
+        if re.search(rf"\b{place}\b", text):
+            return place.title()
+    return None
+
+
+def check_address(address: str, city: str) -> None:
+    if place := address_city_conflict(address, city):
+        raise ValueError(
+            f"the address looks like it's in {place}, but the city is {city}: Twiggy delivers "
+            "only within the chosen city"
+        )
+
+
 class ProfileIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -101,6 +133,11 @@ class ProfileIn(BaseModel):
     city: City
     budget: Budget = 500
     address: str = Field("", max_length=300)
+
+    @model_validator(mode="after")
+    def _address_in_city(self) -> Self:
+        check_address(self.address, self.city)
+        return self
 
 
 class SignupIn(ProfileIn):

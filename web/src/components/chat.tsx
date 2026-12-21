@@ -25,6 +25,7 @@ type Entry =
   | { kind: "genie"; text: string; streaming?: boolean }
   | { kind: "tool"; name: string; args: unknown; ok?: boolean; data?: unknown }
   | { kind: "preview"; preview: Preview; settled: boolean }
+  | { kind: "ask_confirm"; question: string; settled: boolean }
   | { kind: "order"; order: Order }
   | { kind: "error"; text: string }
   | { kind: "stats"; stats: Stats };
@@ -36,6 +37,7 @@ const SUGGESTIONS = [
 ];
 
 const DIET_LABEL = { veg: "Veg", jain: "Jain", eggetarian: "Eggetarian", nonveg: "Non-veg" } as const;
+const CONV_KEY = "tg_conversation"; // the open chat, so a page reload can restore it
 
 export function Chat({ user, initialCart }: { user: User; initialCart: Cart }) {
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -43,20 +45,45 @@ export function Chat({ user, initialCart }: { user: User; initialCart: Cart }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const conversation = useRef<string | null>(null);
+  const sending = useRef(false); // set synchronously: a double click can't send twice
   const bottom = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const id = localStorage.getItem(CONV_KEY);
+    if (!id) return;
+    let live = true;
+    fetch(`/api/chat/${id}`).then(async (res) => {
+      if (!live) return;
+      if (!res.ok) return localStorage.removeItem(CONV_KEY); // expired, or another user's
+      const conv: { messages: { role: "user" | "genie"; text: string }[] } = await res.json();
+      conversation.current = id;
+      setEntries(conv.messages.map((m) => ({ kind: m.role, text: m.text })));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  function newChat() {
+    localStorage.removeItem(CONV_KEY);
+    conversation.current = null;
+    setEntries([]);
+  }
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [entries]);
 
   const update = (fn: (e: Entry[]) => Entry[]) => setEntries((prev) => fn(prev));
-  const settlePreviews = (e: Entry[]) => e.map((x) => (x.kind === "preview" ? { ...x, settled: true } : x));
+  const settlePreviews = (e: Entry[]) =>
+    e.map((x) => (x.kind === "preview" || x.kind === "ask_confirm" ? { ...x, settled: true } : x));
 
   async function send(body: { message?: string; action?: "confirm" | "cancel" }) {
-    if (busy) return;
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     if (body.message) update((e) => [...settlePreviews(e), { kind: "user", text: body.message! }]);
-    if (body.action === "cancel") update(settlePreviews);
+    if (body.action) update(settlePreviews);
     let skipNextText = false; // the preview/order cards already show what the closing text says
     try {
       const res = await fetch("/api/chat", {
@@ -81,6 +108,7 @@ export function Chat({ user, initialCart }: { user: User; initialCart: Cart }) {
           switch (event) {
             case "conversation":
               conversation.current = d.id;
+              localStorage.setItem(CONV_KEY, d.id);
               break;
             case "text_delta":
               update((e) => {
@@ -106,6 +134,10 @@ export function Chat({ user, initialCart }: { user: User; initialCart: Cart }) {
             case "cart":
               setCart(d.cart);
               break;
+            case "confirm_action":
+              skipNextText = true;
+              update((e) => [...settlePreviews(e), { kind: "ask_confirm", question: d.question, settled: false }]);
+              break;
             case "preview":
               skipNextText = true;
               update((e) => [...settlePreviews(e), { kind: "preview", preview: d.preview, settled: false }]);
@@ -127,6 +159,7 @@ export function Chat({ user, initialCart }: { user: User; initialCart: Cart }) {
     } catch (err) {
       update((e) => [...e, { kind: "error", text: err instanceof Error ? err.message : "Something went wrong" }]);
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
@@ -150,7 +183,8 @@ export function Chat({ user, initialCart }: { user: User; initialCart: Cart }) {
             {user.name || user.email} · {DIET_LABEL[user.diet]} · {user.city}
             {user.allergens.length > 0 && ` · no ${user.allergens.join(", ").replace(/_/g, " ")}`}
           </span>
-          <form action={logout}>
+          <Pill className="px-4 py-1.5" onClick={newChat} disabled={busy}>New chat</Pill>
+          <form action={logout} onSubmit={() => localStorage.removeItem(CONV_KEY)}>
             <Pill className="px-4 py-1.5">Log out</Pill>
           </form>
         </div>
@@ -264,6 +298,18 @@ function EntryView({ entry: e, busy, onConfirm, onCancel }: { entry: Entry; busy
         </li>
       );
     }
+    case "ask_confirm":
+      return (
+        <li className="ml-12 max-w-md rounded-[var(--radius-card)] border-[3px] border-ink bg-mustard p-4 shadow-[4px_4px_0_var(--color-ink)]">
+          <p className="text-sm font-bold">{e.question}</p>
+          {!e.settled && (
+            <div className="mt-3 flex gap-2">
+              <Pill variant="grove" disabled={busy} onClick={onConfirm}>Yes</Pill>
+              <Pill disabled={busy} onClick={onCancel}>No</Pill>
+            </div>
+          )}
+        </li>
+      );
     case "order":
       return (
         <li className="ml-12 flex max-w-md items-center gap-4 rounded-[var(--radius-card)] border-[3px] border-ink bg-grove p-5 text-cream-light">

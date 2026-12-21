@@ -10,6 +10,7 @@ from app.commerce_schemas import (
     MenuOut,
     OrderOut,
     PlaceOrderIn,
+    PreviewIn,
     PreviewOut,
     SearchIn,
     SearchOut,
@@ -66,9 +67,12 @@ def clear_cart(p: Principal = Depends(current_principal), db: Session = Depends(
 
 @router.post("/orders/preview")
 def preview_order(
-    p: Principal = Depends(current_principal), db: Session = Depends(get_db)
+    body: PreviewIn | None = None,
+    p: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
 ) -> PreviewOut:
-    return orders.preview(db, p.user)
+    b = body or PreviewIn()
+    return orders.preview(db, p.user, b.avoid_allergens, b.max_total or None)
 
 
 @router.post("/orders", status_code=201)

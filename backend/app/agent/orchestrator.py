@@ -4,7 +4,12 @@
   order, the turn ends and the preview is stored server-side. Only a later message that the
   gate classifies as a plain "yes" (or the UI's confirm button) makes the orchestrator call
   `place_order`, with the stored confirmation id.
-- Above ₹2,000 or the user's budget, it takes a second yes.
+- Above ₹2,000, the user's budget or a limit they stated in chat, it takes a second yes.
+- Destructive calls (cancel_order, clear_cart on a non-empty cart, add_to_cart that would
+  empty a cart from another restaurant) don't run when the model asks: the user is asked, and
+  the stored call runs only after their yes.
+- Allergens and an order-total limit the user states in chat are stored on the conversation
+  and added by code to every later search, menu, add and preview, even if the model forgets.
 - `ask_user` ends the turn, so the model asks at most one question per turn.
 - Each user message gets at most `agent_max_steps` model calls.
 """
@@ -14,7 +19,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from google.genai import types
 from sqlalchemy.orm import Session
@@ -26,6 +31,7 @@ from app.agent.prompts import PROMPT_VERSION, SYSTEM_PROMPT
 from app.agent.tools import HIDDEN_FROM_MODEL, TwiggyTools, connect, strip_untrusted
 from app.config import get_settings
 from app.models import Conversation
+from app.schemas import Allergen, normalize_allergens
 from app.services.errors import not_found
 
 log = logging.getLogger("twiggy.genie")
@@ -33,6 +39,8 @@ log = logging.getLogger("twiggy.genie")
 Event = dict[str, Any]
 Action = Literal["confirm", "cancel"]
 CART_TOOLS = {"add_to_cart", "update_cart_item", "clear_cart", "view_cart"}
+STICKY_TOOLS = {"search_restaurants", "get_menu", "add_to_cart", "preview_order"}
+KNOWN_ALLERGENS = set(get_args(Allergen))
 MAX_HISTORY = 60  # Content entries kept per conversation
 
 
@@ -41,6 +49,8 @@ class Turn:
     conversation_id: uuid.UUID
     history: list[types.Content]
     pending: dict[str, Any] | None
+    constraints: dict[str, Any]
+    sessions: Callable[[], Session]
     model_calls: int = 0
     tool_calls: list[str] = field(default_factory=list)
     input_tokens: int = 0
@@ -88,6 +98,8 @@ def _load(sessions: Callable[[], Session], user_id: uuid.UUID, cid: uuid.UUID | 
             conversation_id=conv.id,
             history=[types.Content.model_validate(c) for c in conv.history],
             pending=conv.pending,
+            constraints=dict(conv.constraints or {}),
+            sessions=sessions,
         )
 
 
@@ -108,6 +120,7 @@ def _save(sessions: Callable[[], Session], t: Turn) -> None:
         assert conv is not None  # noqa: S101 - created or loaded at turn start
         conv.history = [c.model_dump(mode="json", exclude_none=True) for c in _trim(t.history)]
         conv.pending = t.pending
+        conv.constraints = t.constraints
         db.commit()
 
 
@@ -135,15 +148,20 @@ async def run_turn(
                     yield e
             elif t.pending and (action == "cancel" or (message and is_no(message))):
                 t.history.append(_user_text(message or "no"))
+                kind = t.pending.get("kind", "order")
                 t.pending = None
-                yield t.say("Okay, I won't place it. Want to change anything?")
+                yield t.say(
+                    "Okay, I won't place it. Want to change anything?"
+                    if kind == "order"
+                    else "Okay, I won't do that."
+                )
             elif message:
                 t.pending = None  # anything else moves on from the preview
                 t.history.append(_user_text(message))
                 async for e in _agent_loop(t, tools, llm):
                     yield e
             else:
-                yield t.say("There's no order waiting for confirmation.")
+                yield t.say("There's nothing waiting for your confirmation.")
     except Exception:
         # Don't persist a half-finished turn (it could leave a tool call without a response).
         log.exception("genie turn failed conv=%s", t.conversation_id)
@@ -168,22 +186,40 @@ def _user_text(text: str) -> types.Content:
     return types.Content(role="user", parts=[types.Part(text=text)])
 
 
+async def _persist(t: Turn) -> None:
+    await run_in_threadpool(_save, t.sessions, t)
+
+
 async def _confirm(t: Turn, tools: TwiggyTools) -> AsyncIterator[Event]:
     p = t.pending
     assert p is not None  # noqa: S101 - caller checked
+    if p.get("kind", "order") == "action":
+        async for e in _run_confirmed_action(t, tools, p):
+            yield e
+        return
     if p["requires_ack"] and not p.get("ack_asked"):
         p["ack_asked"] = True
         yield t.say(
-            f"Just to be sure: the total is ₹{p['total']}, which is above ₹2,000 or your "
-            "budget. Reply yes again to place it."
+            f"Just to be sure: the total is ₹{p['total']}, which is above ₹2,000, your budget "
+            "or the limit you gave. Reply yes again to place it."
         )
         return
+    # Save "no longer pending" before ordering, so a dropped connection or a second click
+    # can't reach place_order again with this preview.
+    t.pending = None
+    await _persist(t)
     t.tool_calls.append("place_order")
     r = await tools.call(
         "place_order",
         {"confirmation_id": p["confirmation_id"], "acknowledge_high_value": p["requires_ack"]},
     )
-    t.pending = None
+    if not r.ok and str(r.data.get("error", "")).startswith("confirmation_used"):
+        # a duplicate yes (second click, retry): the order exists, show it instead of an error
+        latest = await tools.call("track_order", {})
+        if latest.ok:
+            yield {"type": "order", "order": latest.data}
+            yield t.say(f"That order is already placed. Order id: {latest.data['id']}.")
+            return
     if not r.ok:
         yield t.say(f"I couldn't place it ({r.data['error']}). Want me to check the cart again?")
         return
@@ -193,6 +229,88 @@ async def _confirm(t: Turn, tools: TwiggyTools) -> AsyncIterator[Event]:
         f"Order placed with {o['restaurant_name']}! Total ₹{o['total']}, arriving in about "
         f"{o['eta_minutes_remaining']} minutes. Order id: {o['id']}."
     )
+
+
+async def _run_confirmed_action(
+    t: Turn, tools: TwiggyTools, p: dict[str, Any]
+) -> AsyncIterator[Event]:
+    t.pending = None
+    name, args = p["name"], p["args"]
+    t.tool_calls.append(name)
+    yield {"type": "tool_call", "name": name, "args": args}
+    r = await tools.call(name, args)
+    yield {"type": "tool_result", "name": name, "ok": r.ok, "data": r.data}
+    if not r.ok:
+        yield t.say(f"That didn't work ({r.data['error']}).")
+        return
+    if name == "cancel_order":
+        yield t.say(f"Done: your order from {r.data['restaurant_name']} is cancelled.")
+        return
+    yield {"type": "cart", "cart": r.data}
+    if not r.data["items"]:
+        yield t.say("Done: your cart is empty now.")
+    else:
+        yield t.say(
+            f"Done: your cart now has {r.data['item_count']} item(s) from "
+            f"{r.data['restaurant_name']}, ₹{r.data['total']}. Want me to show the order?"
+        )
+
+
+def _apply_constraints(t: Turn, name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Remember chat-stated allergens and total limit; add them to every later call."""
+    if name not in STICKY_TOOLS:
+        return args
+    args = dict(args)
+    said = [a for a in args.get("avoid_allergens") or [] if isinstance(a, str)]
+    normalized = normalize_allergens(said)  # "nuts" -> peanut + tree_nut, "milk" -> dairy
+    known = [a for a in normalized if a in KNOWN_ALLERGENS] if isinstance(normalized, list) else []
+    sticky = sorted(set(t.constraints.get("avoid_allergens", [])) | set(known))
+    if sticky:
+        t.constraints["avoid_allergens"] = sticky
+    if sticky or said:  # unknown names still go through, so the tool reports them
+        args["avoid_allergens"] = sorted(set(sticky) | set(said))
+    if name == "preview_order":
+        if args.get("max_total") is not None:
+            try:
+                limit = int(args["max_total"])
+            except (TypeError, ValueError):
+                limit = -1  # let the tool reject it
+            if limit > 0:
+                t.constraints["max_total"] = limit
+            elif limit == 0:
+                t.constraints.pop("max_total", None)  # the user dropped their limit
+        if t.constraints.get("max_total"):
+            args["max_total"] = t.constraints["max_total"]
+    return args
+
+
+async def _needs_confirmation(
+    tools: TwiggyTools, name: str, args: dict[str, Any]
+) -> tuple[str | None, Any]:
+    """For a destructive call: (question to ask the user, None) to hold it until they say yes,
+    or (None, result) when it already ran or had nothing to destroy."""
+    if name == "cancel_order":
+        o = await tools.call("track_order", {"order_id": str(args.get("order_id", ""))})
+        if not o.ok:
+            return None, o
+        return f"Cancel your ₹{o.data['total']} order from {o.data['restaurant_name']}?", None
+    if name == "clear_cart":
+        c = await tools.call("view_cart", {})
+        if c.ok and c.data["items"]:
+            return (
+                f"Remove all {c.data['item_count']} item(s) from {c.data['restaurant_name']} "
+                f"(₹{c.data['total']}) from your cart?"
+            ), None
+        return None, None
+    if name == "add_to_cart" and args.get("replace_cart"):
+        # Try without emptying anything: fine if the cart is empty or from the same restaurant.
+        r = await tools.call("add_to_cart", {**args, "replace_cart": False})
+        if r.ok or not str(r.data.get("error", "")).startswith("cart_has_other_restaurant"):
+            return None, r
+        c = await tools.call("view_cart", {})
+        held = f"{c.data['item_count']} item(s) from {c.data['restaurant_name']}" if c.ok else "it"
+        return f"Your cart has {held}. Empty it and start a new cart with this dish?", None
+    return None, None
 
 
 def _config(tools: TwiggyTools) -> types.GenerateContentConfig:
@@ -213,34 +331,58 @@ async def _agent_loop(t: Turn, tools: TwiggyTools, llm: LLM) -> AsyncIterator[Ev
         t.model_calls += 1
         parts: list[types.Part] = []
         usage = None
+        said_something = False
         async for chunk in llm.stream(t.history, config):
             usage = chunk.usage_metadata or usage
             for cand in chunk.candidates or []:
                 for part in (cand.content.parts if cand.content else None) or []:
                     parts.append(part)
                     if part.text and not part.thought:
+                        said_something = True
                         yield {"type": "text_delta", "text": part.text}
         if usage:
             t.input_tokens += usage.prompt_token_count or 0
             t.output_tokens += (usage.candidates_token_count or 0) + (
                 usage.thoughts_token_count or 0
             )
-        t.history.append(types.Content(role="model", parts=parts or [types.Part(text="")]))
-
         calls = [p.function_call for p in parts if p.function_call]
+        if not calls and not said_something:  # blocked or empty reply: don't leave silence
+            yield t.say("Sorry, I didn't get that. Could you say it another way?")
+            return
+        t.history.append(types.Content(role="model", parts=parts))
         if not calls:
             return
 
         responses: list[types.Part] = []
         closing: str | None = None
+        result: dict[str, Any]
         for fc in calls:
-            name, args = fc.name or "", dict(fc.args or {})
+            name = fc.name or ""
+            args = _apply_constraints(t, name, dict(fc.args or {}))
             yield {"type": "tool_call", "name": name, "args": args}
-            if name == "ask_user":
+            question, done = (
+                await _needs_confirmation(tools, name, args)
+                if name in allowed and closing is None
+                else (None, None)
+            )
+            if closing is not None:  # already asking the user something: run nothing more
+                result = {"status": "skipped: waiting for the user's reply"}
+            elif question:
+                t.pending = {"kind": "action", "name": name, "args": args}
+                closing = question + " Reply yes to go ahead."
+                yield {"type": "confirm_action", "question": closing}
+                result = {"status": "held: the app asked the user to confirm"}
+            elif done is not None:  # ran (or failed) while checking whether to ask
+                t.tool_calls.append(name)
+                yield {"type": "tool_result", "name": name, "ok": done.ok, "data": done.data}
+                if done.ok and name in CART_TOOLS:
+                    yield {"type": "cart", "cart": done.data}
+                result = strip_untrusted(done.data) if done.ok else done.data
+            elif name == "ask_user":
                 t.clarified = True
                 closing = str(args.get("question", "")).strip() or "Could you tell me more?"
                 yield {"type": "clarify", "question": closing}
-                result: dict[str, Any] = {"status": "asked; wait for the user's reply"}
+                result = {"status": "asked; wait for the user's reply"}
             elif name in HIDDEN_FROM_MODEL or name not in allowed:
                 result = {"error": "not_available: orders are placed after the user confirms"}
             else:
@@ -251,6 +393,7 @@ async def _agent_loop(t: Turn, tools: TwiggyTools, llm: LLM) -> AsyncIterator[Ev
                     yield {"type": "cart", "cart": r.data}
                 if r.ok and name == "preview_order":
                     t.pending = {
+                        "kind": "order",
                         "confirmation_id": r.data["confirmation_id"],
                         "total": r.data["total"],
                         "requires_ack": r.data["requires_high_value_ack"],
