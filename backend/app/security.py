@@ -1,5 +1,6 @@
 """HTTP hardening: request ids, security headers, request body size cap."""
 
+import hashlib
 import logging
 import re
 import uuid
@@ -53,4 +54,19 @@ class HardeningMiddleware(BaseHTTPMiddleware):
 
 # shortcut: in-memory rate limits, per process; move to Redis if we run more than one instance.
 # Client IP comes from X-Forwarded-For only when uvicorn runs with --proxy-headers (Render).
-limiter = Limiter(key_func=get_remote_address, default_limits=["120/minute"])
+def ip_key(request: Request) -> str:
+    """For unauthenticated endpoints (signup, login, eval token): a made-up bearer header
+    must not buy a fresh rate-limit bucket."""
+    return "ip:" + get_remote_address(request)
+
+
+def _rate_key(request: Request) -> str:
+    """Per token when there is one (many users can share an IP, e.g. Genie's own MCP calls
+    or a grader's test runner), else per client IP."""
+    scheme, _, raw = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() == "bearer" and raw:
+        return "tok:" + hashlib.sha256(raw.strip().encode()).hexdigest()[:16]
+    return ip_key(request)
+
+
+limiter = Limiter(key_func=_rate_key, default_limits=["120/minute"])

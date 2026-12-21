@@ -20,6 +20,14 @@ class Settings(BaseSettings):
     sim_speed: float = Field(1.0, gt=0, le=600)
     gemini_api_key: str = ""
     gemini_model: str = "gemini-helium"
+    gemini_thinking_level: Literal["MINIMAL", "LOW", "MEDIUM", "HIGH"] = "LOW"
+    # Genie reaches the commerce tools through our own MCP endpoint, like any other client
+    mcp_url: str = "http://127.0.0.1:8000/mcp"
+    agent_max_steps: int = Field(8, ge=1, le=20)  # model calls per user message
+    # cost reporting (approximate): Gemini list price per 1M tokens, and a fixed FX rate
+    llm_usd_per_m_input: float = 1.50
+    llm_usd_per_m_output: float = 7.50
+    usd_inr: float = 85.0
 
     @field_validator("cors_origins", mode="before")
     @classmethod

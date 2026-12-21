@@ -1,0 +1,284 @@
+"""Genie's turn loop. The model plans and calls tools; the code owns the decisions that matter.
+
+- The model can't place orders: `place_order` isn't among its tools. When it previews an
+  order, the turn ends and the preview is stored server-side. Only a later message that the
+  gate classifies as a plain "yes" (or the UI's confirm button) makes the orchestrator call
+  `place_order`, with the stored confirmation id.
+- Above ₹2,000 or the user's budget, it takes a second yes.
+- `ask_user` ends the turn, so the model asks at most one question per turn.
+- Each user message gets at most `agent_max_steps` model calls.
+"""
+
+import logging
+import time
+import uuid
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from google.genai import types
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from app.agent.gate import is_no, is_yes
+from app.agent.llm import LLM
+from app.agent.prompts import PROMPT_VERSION, SYSTEM_PROMPT
+from app.agent.tools import HIDDEN_FROM_MODEL, TwiggyTools, connect, strip_untrusted
+from app.config import get_settings
+from app.models import Conversation
+from app.services.errors import not_found
+
+log = logging.getLogger("twiggy.genie")
+
+Event = dict[str, Any]
+Action = Literal["confirm", "cancel"]
+CART_TOOLS = {"add_to_cart", "update_cart_item", "clear_cart", "view_cart"}
+MAX_HISTORY = 60  # Content entries kept per conversation
+
+
+@dataclass
+class Turn:
+    conversation_id: uuid.UUID
+    history: list[types.Content]
+    pending: dict[str, Any] | None
+    model_calls: int = 0
+    tool_calls: list[str] = field(default_factory=list)
+    input_tokens: int = 0
+    output_tokens: int = 0
+    clarified: bool = False
+    started: float = field(default_factory=time.monotonic)
+
+    def say(self, text: str) -> Event:
+        self.history.append(types.Content(role="model", parts=[types.Part(text=text)]))
+        return {"type": "text", "text": text}
+
+    def stats(self) -> dict[str, Any]:
+        s = get_settings()
+        usd = (
+            self.input_tokens * s.llm_usd_per_m_input + self.output_tokens * s.llm_usd_per_m_output
+        ) / 1e6
+        return {
+            "model_calls": self.model_calls,
+            "tool_calls": len(self.tool_calls),
+            "tools": self.tool_calls,
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "cost_inr": round(usd * s.usd_inr, 4),
+            "latency_ms": round((time.monotonic() - self.started) * 1000),
+            "clarified": self.clarified,
+            "prompt_version": PROMPT_VERSION,
+        }
+
+
+# ---- persistence -------------------------------------------------------------------------
+
+
+def _load(sessions: Callable[[], Session], user_id: uuid.UUID, cid: uuid.UUID | None) -> Turn:
+    with sessions() as db:
+        if cid is None:
+            conv = Conversation(user_id=user_id, history=[], pending=None)
+            db.add(conv)
+            db.commit()
+        else:
+            conv_or_none = db.get(Conversation, cid)
+            if conv_or_none is None or conv_or_none.user_id != user_id:
+                raise not_found("conversation")  # also for other users' conversations
+            conv = conv_or_none
+        return Turn(
+            conversation_id=conv.id,
+            history=[types.Content.model_validate(c) for c in conv.history],
+            pending=conv.pending,
+        )
+
+
+def _trim(history: list[types.Content]) -> list[types.Content]:
+    """Keep the tail, cut at a user text message so tool calls keep their responses."""
+    if len(history) <= MAX_HISTORY:
+        return history
+    for i in range(len(history) - MAX_HISTORY, len(history)):
+        c = history[i]
+        if c.role == "user" and any(p.text for p in c.parts or []):
+            return history[i:]
+    return history[-1:]
+
+
+def _save(sessions: Callable[[], Session], t: Turn) -> None:
+    with sessions() as db:
+        conv = db.get(Conversation, t.conversation_id)
+        assert conv is not None  # noqa: S101 - created or loaded at turn start
+        conv.history = [c.model_dump(mode="json", exclude_none=True) for c in _trim(t.history)]
+        conv.pending = t.pending
+        db.commit()
+
+
+# ---- the turn ------------------------------------------------------------------------------
+
+
+async def run_turn(
+    *,
+    sessions: Callable[[], Session],
+    llm: LLM,
+    user_id: uuid.UUID,
+    bearer: str,
+    conversation_id: uuid.UUID | None,
+    message: str | None,
+    action: Action | None = None,
+) -> AsyncIterator[Event]:
+    """Stream events for one user message (or a confirm/cancel button press)."""
+    t = await run_in_threadpool(_load, sessions, user_id, conversation_id)
+    yield {"type": "conversation", "id": str(t.conversation_id)}
+    try:
+        async with connect(get_settings().mcp_url, bearer) as tools:
+            if t.pending and (action == "confirm" or (message and is_yes(message))):
+                t.history.append(_user_text(message or "yes"))
+                async for e in _confirm(t, tools):
+                    yield e
+            elif t.pending and (action == "cancel" or (message and is_no(message))):
+                t.history.append(_user_text(message or "no"))
+                t.pending = None
+                yield t.say("Okay, I won't place it. Want to change anything?")
+            elif message:
+                t.pending = None  # anything else moves on from the preview
+                t.history.append(_user_text(message))
+                async for e in _agent_loop(t, tools, llm):
+                    yield e
+            else:
+                yield t.say("There's no order waiting for confirmation.")
+    except Exception:
+        # Don't persist a half-finished turn (it could leave a tool call without a response).
+        log.exception("genie turn failed conv=%s", t.conversation_id)
+        yield {"type": "error", "message": "Genie hit a problem. Please try again."}
+        yield {"type": "done", "stats": t.stats()}
+        return
+    await run_in_threadpool(_save, sessions, t)
+    stats = t.stats()
+    log.info(
+        "genie turn conv=%s model_calls=%d tools=%s in=%d out=%d ms=%d",
+        t.conversation_id,
+        stats["model_calls"],
+        ",".join(t.tool_calls),
+        t.input_tokens,
+        t.output_tokens,
+        stats["latency_ms"],
+    )
+    yield {"type": "done", "stats": stats}
+
+
+def _user_text(text: str) -> types.Content:
+    return types.Content(role="user", parts=[types.Part(text=text)])
+
+
+async def _confirm(t: Turn, tools: TwiggyTools) -> AsyncIterator[Event]:
+    p = t.pending
+    assert p is not None  # noqa: S101 - caller checked
+    if p["requires_ack"] and not p.get("ack_asked"):
+        p["ack_asked"] = True
+        yield t.say(
+            f"Just to be sure: the total is ₹{p['total']}, which is above ₹2,000 or your "
+            "budget. Reply yes again to place it."
+        )
+        return
+    t.tool_calls.append("place_order")
+    r = await tools.call(
+        "place_order",
+        {"confirmation_id": p["confirmation_id"], "acknowledge_high_value": p["requires_ack"]},
+    )
+    t.pending = None
+    if not r.ok:
+        yield t.say(f"I couldn't place it ({r.data['error']}). Want me to check the cart again?")
+        return
+    o = r.data
+    yield {"type": "order", "order": o}
+    yield t.say(
+        f"Order placed with {o['restaurant_name']}! Total ₹{o['total']}, arriving in about "
+        f"{o['eta_minutes_remaining']} minutes. Order id: {o['id']}."
+    )
+
+
+def _config(tools: TwiggyTools) -> types.GenerateContentConfig:
+    return types.GenerateContentConfig(
+        system_instruction=SYSTEM_PROMPT,
+        tools=[types.Tool(function_declarations=tools.declarations)],
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        thinking_config=types.ThinkingConfig(
+            thinking_level=types.ThinkingLevel(get_settings().gemini_thinking_level)
+        ),
+    )
+
+
+async def _agent_loop(t: Turn, tools: TwiggyTools, llm: LLM) -> AsyncIterator[Event]:
+    config = _config(tools)
+    allowed = {d.name for d in tools.declarations}
+    for _ in range(get_settings().agent_max_steps):
+        t.model_calls += 1
+        parts: list[types.Part] = []
+        usage = None
+        async for chunk in llm.stream(t.history, config):
+            usage = chunk.usage_metadata or usage
+            for cand in chunk.candidates or []:
+                for part in (cand.content.parts if cand.content else None) or []:
+                    parts.append(part)
+                    if part.text and not part.thought:
+                        yield {"type": "text_delta", "text": part.text}
+        if usage:
+            t.input_tokens += usage.prompt_token_count or 0
+            t.output_tokens += (usage.candidates_token_count or 0) + (
+                usage.thoughts_token_count or 0
+            )
+        t.history.append(types.Content(role="model", parts=parts or [types.Part(text="")]))
+
+        calls = [p.function_call for p in parts if p.function_call]
+        if not calls:
+            return
+
+        responses: list[types.Part] = []
+        closing: str | None = None
+        for fc in calls:
+            name, args = fc.name or "", dict(fc.args or {})
+            yield {"type": "tool_call", "name": name, "args": args}
+            if name == "ask_user":
+                t.clarified = True
+                closing = str(args.get("question", "")).strip() or "Could you tell me more?"
+                yield {"type": "clarify", "question": closing}
+                result: dict[str, Any] = {"status": "asked; wait for the user's reply"}
+            elif name in HIDDEN_FROM_MODEL or name not in allowed:
+                result = {"error": "not_available: orders are placed after the user confirms"}
+            else:
+                t.tool_calls.append(name)
+                r = await tools.call(name, args)
+                yield {"type": "tool_result", "name": name, "ok": r.ok, "data": r.data}
+                if r.ok and name in CART_TOOLS:
+                    yield {"type": "cart", "cart": r.data}
+                if r.ok and name == "preview_order":
+                    t.pending = {
+                        "confirmation_id": r.data["confirmation_id"],
+                        "total": r.data["total"],
+                        "requires_ack": r.data["requires_high_value_ack"],
+                    }
+                    yield {"type": "preview", "preview": r.data}
+                    closing = _preview_text(r.data)
+                result = strip_untrusted(r.data) if r.ok else r.data
+            responses.append(
+                types.Part(
+                    function_response=types.FunctionResponse(id=fc.id, name=name, response=result)
+                )
+            )
+        t.history.append(types.Content(role="user", parts=responses))
+        if closing is not None:  # a question or a preview: the user speaks next
+            yield t.say(closing)
+            return
+
+    yield t.say("Sorry, I couldn't finish that. Could you say it a bit differently?")
+
+
+def _preview_text(p: dict[str, Any]) -> str:
+    lines = [f"- {i['quantity']} × {i['name']}: ₹{i['line_total']}" for i in p["items"]]
+    text = (
+        f"Here's your order from {p['restaurant_name']}:\n"
+        + "\n".join(lines)
+        + f"\nTotal ₹{p['total']}, arriving in about {p['eta_minutes']} minutes, "
+        f"to {p['deliver_to'] or 'your saved address'}.\n"
+    )
+    if p["requires_high_value_ack"]:
+        text += "This is above ₹2,000 or your budget, so I'll ask you to confirm twice.\n"
+    return text + "Reply **yes** to place it, or tell me what to change."

@@ -1,24 +1,14 @@
 """The MCP server, exercised the way graders and Claude Desktop use it: a real uvicorn server
 and the official MCP client over Streamable HTTP with a per-user bearer token."""
 
-import socket
-import threading
-import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx2
 import pytest
-import uvicorn
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
-from sqlalchemy import Engine
-from sqlalchemy.orm import sessionmaker
-
-from app import db as db_module
-from app.main import create_app
-from app.security import limiter
 
 pytestmark = pytest.mark.anyio
 
@@ -35,31 +25,6 @@ TOOLS = {
     "track_order",
     "cancel_order",
 }
-
-
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
-
-
-@pytest.fixture
-def server(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    factory = sessionmaker(engine, expire_on_commit=False)
-    monkeypatch.setattr(db_module, "get_sessionmaker", lambda: factory)
-    limiter.reset()
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    srv = uvicorn.Server(uvicorn.Config(create_app(), port=port, log_level="warning"))
-    t = threading.Thread(target=srv.run, daemon=True)
-    t.start()
-    deadline = time.monotonic() + 20
-    while not srv.started:
-        assert time.monotonic() < deadline, "server did not start"
-        time.sleep(0.05)
-    yield f"http://127.0.0.1:{port}"
-    srv.should_exit = True
-    t.join(timeout=10)
 
 
 def token(base: str, **profile: object) -> str:

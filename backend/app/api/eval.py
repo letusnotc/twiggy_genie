@@ -8,13 +8,13 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import User
 from app.schemas import CITY_CENTERS, EvalProfileIn, EvalTokenOut
-from app.security import limiter
+from app.security import ip_key, limiter
 
 router = APIRouter(prefix="/api/eval", tags=["eval"])
 
 
 @router.post("/token")
-@limiter.limit("30/minute")
+@limiter.limit("30/minute", key_func=ip_key)
 def eval_token(
     request: Request, body: EvalProfileIn, db: Session = Depends(get_db)
 ) -> EvalTokenOut:
