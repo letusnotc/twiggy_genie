@@ -1,4 +1,6 @@
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,11 +9,13 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from app import db as db_module
 from app.api import auth, commerce, eval
 from app.config import get_settings
 from app.db import get_db
+from app.mcp_server import McpBearerGate, build_mcp, transport_security
 from app.security import HardeningMiddleware, limiter
 from app.services.errors import CommerceError
 
@@ -21,9 +25,28 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 def create_app() -> FastAPI:
     settings = get_settings()
     is_prod = settings.app_env == "prod"
+
+    # Resolved per call (not captured), so tests can point it at their own database.
+    def sessions() -> sessionmaker[Session]:
+        return db_module.get_sessionmaker()
+
+    mcp = build_mcp(sessions)
+    mcp_app = mcp.streamable_http_app(
+        streamable_http_path="/mcp",
+        stateless_http=True,  # no server-side MCP sessions: any instance can serve any call
+        json_response=True,
+        transport_security=transport_security(settings.cors_origins),
+    )
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        async with mcp.session_manager.run():
+            yield
+
     app = FastAPI(
+        lifespan=lifespan,
         title="Twiggy Commerce API",
-        version="0.2.0",
+        version="0.4.0",
         # API docs only outside production
         docs_url=None if is_prod else "/docs",
         redoc_url=None,
@@ -54,6 +77,8 @@ def create_app() -> FastAPI:
         db.execute(text("SELECT 1"))  # keep-alive pings also keep Neon's compute warm
         return {"status": "ok"}
 
+    # Last, so the API routes above win; everything else (i.e. /mcp) goes to the MCP app.
+    app.mount("/", McpBearerGate(mcp_app, sessions))
     return app
 
 

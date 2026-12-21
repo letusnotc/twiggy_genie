@@ -8,10 +8,11 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
+from app import db as db_module
 from app.config import get_settings
-from app.db import get_db, make_engine
+from app.db import make_engine
 from app.main import create_app
 from app.models import Base
 from app.security import limiter
@@ -45,17 +46,12 @@ def engine() -> Iterator[Engine]:
 
 
 @pytest.fixture
-def client(engine: Engine) -> Iterator[TestClient]:
+def client(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     factory = sessionmaker(engine, expire_on_commit=False)
-
-    def _db() -> Iterator[Session]:
-        with factory() as s:
-            yield s
-
+    # Both REST (get_db) and the MCP tools fetch their sessions through this.
+    monkeypatch.setattr(db_module, "get_sessionmaker", lambda: factory)
     limiter.reset()
-    app = create_app()
-    app.dependency_overrides[get_db] = _db
-    with TestClient(app) as c:
+    with TestClient(create_app()) as c:
         yield c
 
 
