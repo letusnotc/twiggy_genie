@@ -1,6 +1,5 @@
-/* Landing page: a 1:1 recreation of the Canva "Green and Cream Retro Nostalgia Food Website"
-   layout. Copy is still the template's; Twiggy content replaces it next. Food photos are
-   illustrated placeholders until real photos are chosen. */
+/* Landing page: layout from the Canva "Green and Cream Retro Nostalgia Food Website" design,
+   with Twiggy copy and our own mascots. */
 import { Blob, CheckerBand, Display, Doodle, Mascot, PhotoFrame, Pill, ScriptTitle, Underline } from "@/components/ds";
 
 const asks = [
@@ -120,29 +119,29 @@ export default function Home() {
       <footer className="relative bg-cream">
         <div className="mx-auto grid max-w-6xl items-center gap-8 px-6 pt-16 md:grid-cols-[2fr_1fr]">
           <p className="font-display text-5xl leading-[0.95] font-extrabold text-grove md:text-7xl">
-            Grab a bite at the best <Underline color="tangerine">grillery</Underline> in town!
+            Your next meal is one <Underline color="tangerine">chat</Underline> away!
           </p>
           <Mascot name="rider" className="mx-auto h-auto w-56 md:w-72" />
         </div>
         <div className="mx-auto grid max-w-6xl gap-6 px-6 py-10 text-xs sm:grid-cols-3">
           <div>
-            <p className="font-bold tracking-widest uppercase">Store hours</p>
-            <p>Mon - Fri - 10 AM to 8 PM</p>
-            <p>Sat - Sun - 12 PM to 10 PM</p>
+            <p className="font-bold tracking-widest uppercase">Kitchens open</p>
+            <p>Lunch from 10 AM</p>
+            <p>Late-night until 2 AM</p>
           </div>
           <div>
-            <p>+91-123-456-7890</p>
-            <p>hello@reallygreatsite.com</p>
+            <p className="font-bold tracking-widest uppercase">Delivering in</p>
+            <p>Bengaluru · Mumbai · Delhi</p>
+            <p>Hyderabad · Chennai · Pune</p>
           </div>
           <div>
-            <p className="font-bold tracking-widest uppercase">Follow us</p>
-            <div className="mt-2 flex gap-2" aria-label="Social links">
-              {["f", "ig", "x"].map((s) => (
-                <span key={s} className="grid size-7 place-items-center rounded-full bg-grove text-[10px] font-bold text-cream-light">
-                  {s}
-                </span>
-              ))}
-            </div>
+            <p className="font-bold tracking-widest uppercase">Built for India AI Open</p>
+            <a
+              href="https://github.com/letusnotc/twiggy_genie"
+              className="mt-1 inline-block underline decoration-2 underline-offset-2 hover:text-grove"
+            >
+              Source on GitHub
+            </a>
           </div>
         </div>
         <CheckerBand />
