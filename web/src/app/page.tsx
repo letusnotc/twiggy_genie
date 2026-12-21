@@ -3,13 +3,13 @@
    illustrated placeholders until real photos are chosen. */
 import { Blob, CheckerBand, Display, Doodle, Mascot, PhotoFrame, Pill, ScriptTitle, Underline } from "@/components/ds";
 
-const favorites = [
-  ["The Original GG Burger", "Made with a juicy 100% plant-based burger patty"],
-  ["Classic Veggie Pizza", "Our plant-based take on the fast food staple"],
-  ["The Green Grillers Special", "Served with our secret house sauce"],
-  ["Caesar Salad", "Greens served with plant-based chicken strips"],
-  ["Plant-Based Mac & Cheese", "A guilt-free alternative to the classic comfort food"],
-  ["Homemade Vegan Ice Cream", "Cap things off with a cold treat"],
+const asks = [
+  ["\u201cSomething spicy under \u20b9300\u201d", "The hottest picks that fit your budget and arrive fast."],
+  ["\u201cI'm Jain, no onion or garlic\u201d", "Every dish respects your diet. Nothing slips through."],
+  ["\u201cMake it two\u201d", "Edits your cart in place, no starting over."],
+  ["\u201cSwap the paneer for something milder\u201d", "Finds a less spicy dish and updates the cart."],
+  ["\u201cKuch light sa, jaldi\u201d", "Speaks Hinglish too. Light food, quick delivery."],
+  ["\u201cWhere's my order?\u201d", "Tracks it from the kitchen to your door."],
 ];
 
 const steps = [
@@ -102,16 +102,16 @@ export default function Home() {
         <div className="mx-auto grid max-w-6xl items-center gap-10 px-6 md:grid-cols-[1fr_2fr]">
           <Mascot name="thali" className="wobble mx-auto h-auto w-48 md:w-64" />
           <div>
-            <ScriptTitle className="text-center md:text-left">Green Grillers Co. Crowd Favorites</ScriptTitle>
+            <ScriptTitle className="text-center md:text-left">Try asking Twiggy</ScriptTitle>
             <ul className="mt-8 grid gap-x-10 gap-y-6 sm:grid-cols-2">
-              {favorites.map(([name, desc]) => (
+              {asks.map(([name, desc]) => (
                 <li key={name}>
                   <h3 className="font-display text-lg font-bold">{name}</h3>
                   <p className="text-sm text-cream/85">{desc}</p>
                 </li>
               ))}
             </ul>
-            <Pill className="mt-10 w-full sm:w-auto">View our full menu</Pill>
+            <Pill className="mt-10 w-full sm:w-auto">Start chatting</Pill>
           </div>
         </div>
       </section>
