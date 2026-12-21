@@ -86,11 +86,9 @@ def normalize_allergens(v: object) -> object:
 CityName = Literal["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"]
 City = Annotated[CityName, BeforeValidator(normalize_city)]
 DietIn = Annotated[Diet, BeforeValidator(normalize_diet)]
-Allergens = Annotated[
-    list[Annotated[str, Field(max_length=40)]],
-    BeforeValidator(normalize_allergens),
-    Field(max_length=20),
-]
+# The only allergens the dataset tags dishes with; anything else could never be checked.
+Allergen = Literal["dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut"]
+Allergens = Annotated[list[Allergen], BeforeValidator(normalize_allergens), Field(max_length=7)]
 Budget = Annotated[int, Field(ge=0, le=100_000)]
 
 

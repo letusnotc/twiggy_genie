@@ -1,5 +1,6 @@
 """Search and menus. Profile diet/allergens are always applied; callers can only add to them."""
 
+from collections.abc import Sequence
 from statistics import median
 
 from sqlalchemy import or_, select
@@ -43,7 +44,7 @@ def dish_out(d: Dish, km: float) -> DishOut:
     )
 
 
-def avoided(user: User, extra: list[str]) -> list[str]:
+def avoided(user: User, extra: Sequence[str]) -> list[str]:
     return sorted(set(user.allergens) | set(extra))
 
 
