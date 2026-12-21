@@ -22,25 +22,25 @@ export default function Home() {
   return (
     <main className="overflow-x-clip">
       {/* Masthead */}
-      <header className="relative bg-cream pt-10">
+      <header className="relative bg-cream pt-12 md:pt-16">
         <div className="mx-auto max-w-6xl px-6 text-center">
           <p className="font-display text-5xl font-black tracking-tight text-grove uppercase md:text-7xl">
             Green Grillers Co.
           </p>
           <p className="mt-1 font-script text-2xl text-grove md:text-3xl">Mukherjee Drive, Salt Late</p>
         </div>
-        <div className="mx-auto mt-4 flex max-w-6xl items-end justify-between px-4 md:-mt-6">
-          <Mascot name="dosa" priority className="wobble h-auto w-28 md:w-44" />
-          <Doodle name="sparkle" className="mb-16 hidden w-8 md:block" />
-          <Doodle name="star" className="mb-24 hidden w-7 md:block" />
-          <Mascot name="chai" priority className="wobble h-auto w-28 [animation-delay:-1.7s] md:w-44" />
+        <div className="mx-auto mt-6 flex max-w-7xl items-end justify-between px-4 pb-2 md:-mt-4">
+          <Mascot name="dosa" priority className="wobble h-auto w-36 md:w-64 lg:w-80" />
+          <Doodle name="sparkle" className="mb-28 hidden w-10 md:block" />
+          <Doodle name="star" className="mb-40 hidden w-9 md:block" />
+          <Mascot name="chai" priority className="wobble h-auto w-36 [animation-delay:-1.7s] md:w-64 lg:w-80" />
         </div>
         <CheckerBand />
       </header>
 
       {/* Hero */}
       <section className="bg-grove text-cream-light">
-        <div className="mx-auto grid max-w-6xl items-center gap-10 px-6 py-20 md:min-h-[85vh] md:grid-cols-[1.1fr_1fr] md:py-28">
+        <div className="mx-auto grid max-w-6xl items-center gap-10 px-6 py-16 md:grid-cols-[1.2fr_1fr] md:py-24">
           <div>
             <Display>
               Sustainable fast food done <Underline>right</Underline>
@@ -53,8 +53,8 @@ export default function Home() {
             </p>
             <Doodle name="squiggleOrange" className="mt-6 w-16" />
           </div>
-          <PhotoFrame className="aspect-[4/5] bg-gradient-to-b from-[#9cc9ef] to-[#d9ecfa]">
-            <Mascot name="celebrate" className="absolute inset-x-0 bottom-2 mx-auto h-[97%] w-auto" />
+          <PhotoFrame className="aspect-[4/3] bg-gradient-to-b from-[#9cc9ef] to-[#d9ecfa]">
+            <Mascot name="celebrate" className="absolute inset-x-0 bottom-0 mx-auto h-[92%] w-auto" />
           </PhotoFrame>
         </div>
       </section>
