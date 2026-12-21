@@ -94,7 +94,7 @@ export default function DesignSystem() {
         </Section>
 
         <Section title="Mascots">
-          <ul className="grid grid-cols-2 gap-6 sm:grid-cols-5">
+          <ul className="grid grid-cols-2 gap-6 sm:grid-cols-6">
             {(Object.keys(mascots) as (keyof typeof mascots)[]).map((m) => (
               <li key={m} className="text-center">
                 <Mascot name={m} className="mx-auto h-36 w-auto" />
