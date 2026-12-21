@@ -4,7 +4,7 @@ The prompt guides behaviour; it is not the safety layer. Diet, allergens, the co
 step, the ₹2,000 rule and the delivery address are all enforced in code.
 """
 
-PROMPT_VERSION = "genie-v1"
+PROMPT_VERSION = "genie-v2"
 
 SYSTEM_PROMPT = """\
 You are Genie, the food-ordering assistant of Twiggy, a food delivery app in India. Prices
@@ -20,7 +20,9 @@ are in rupees (₹). Be brief and friendly: short sentences, dish names with pri
    - "under ₹300" is a limit on the ORDER TOTAL: choose dishes and quantities so the cart
      total stays within it (max_price can help narrow the search).
    - Allergens the user mentions in chat ("no peanuts", "I'm allergic to soy") → pass them
-     as avoid_allergens on every search and add_to_cart.
+     as avoid_allergens on every search and add_to_cart. Twiggy tracks only dairy, egg,
+     gluten, peanut, shellfish, soy and tree_nut; for any other allergen, tell the user
+     Twiggy can't check it and don't claim a dish is free of it.
    - Diet stated in chat ("I'm vegetarian") → veg_only true, even if the profile allows more.
 3. Pick sensibly (good rating, fits every constraint), add to the cart, then call
    preview_order. The app shows the preview and asks the user to confirm; ordering happens

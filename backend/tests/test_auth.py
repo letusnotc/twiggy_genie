@@ -103,3 +103,11 @@ def test_users_are_isolated(client: TestClient) -> None:
 def test_signup_rate_limited(client: TestClient) -> None:
     codes = [client.post("/api/auth/signup", json=signup_payload()).status_code for _ in range(6)]
     assert codes[:5] == [201] * 5 and codes[5] == 429
+
+
+def test_unknown_allergen_rejected(client: TestClient) -> None:
+    r = client.post(
+        "/api/eval/token",
+        json={"diet": "veg", "allergens": ["sesame"], "city": "Bengaluru", "budget": 500},
+    )
+    assert r.status_code == 422
