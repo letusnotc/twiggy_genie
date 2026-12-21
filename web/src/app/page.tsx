@@ -12,32 +12,26 @@ const favorites = [
   ["Homemade Vegan Ice Cream", "Cap things off with a cold treat"],
 ];
 
-// shortcut: temporary art until the three step illustrations are generated
 const steps = [
   {
     label: "Just say it",
     color: "cobalt",
     bg: "bg-[#cfe6b8]",
-    art: <Mascot name="chai" className="h-4/5 w-auto" />,
+    art: <Mascot name="stepSay" className="h-4/5 w-auto" />,
     line: "\u201cSpicy, under \u20b9300, in 30 min.\u201d Type it like you'd text a friend.",
   },
   {
     label: "Safe for you",
     color: "grove",
     bg: "bg-[#f6d9a8]",
-    art: (
-      <div className="flex items-center gap-2">
-        <Doodle name="leaf" className="w-28" />
-        <Doodle name="chilliRed" className="w-32" />
-      </div>
-    ),
+    art: <Mascot name="stepSafe" className="h-4/5 w-auto" />,
     line: "Your diet and allergies are checked on every dish, every time.",
   },
   {
     label: "Nothing without your yes",
     color: "tangerine",
-    bg: "bg-[#f3c77e]",
-    art: <Mascot name="celebrate" className="h-4/5 w-auto" />,
+    bg: "bg-[#cddcf6]",
+    art: <Mascot name="stepYes" className="h-4/5 w-auto" />,
     line: "You see the cart and total first. Twiggy orders only when you say yes.",
   },
 ] as const;

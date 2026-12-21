@@ -7,6 +7,9 @@ import chai from "../../public/art/mascot-chai.webp";
 import dosa from "../../public/art/mascot-dosa.webp";
 import rider from "../../public/art/mascot-rider.webp";
 import samosa from "../../public/art/mascot-samosa.webp";
+import stepSafe from "../../public/art/step-safe.webp";
+import stepSay from "../../public/art/step-say.webp";
+import stepYes from "../../public/art/step-yes.webp";
 import thali from "../../public/art/mascot-thali.webp";
 import chilliGreen from "../../public/art/doodle-chilli-green.webp";
 import chilliRed from "../../public/art/doodle-chilli-red.webp";
@@ -18,7 +21,7 @@ import squiggleOrange from "../../public/art/doodle-squiggle-orange.webp";
 import star from "../../public/art/doodle-star.webp";
 import steam from "../../public/art/doodle-steam.webp";
 
-export const mascots = { dosa, samosa, chai, rider, thali, celebrate } satisfies Record<string, StaticImageData>;
+export const mascots = { dosa, samosa, chai, rider, thali, celebrate, stepSay, stepSafe, stepYes } satisfies Record<string, StaticImageData>;
 export const doodles = {
   sparkle, star, heart, leaf, steam, chilliRed, chilliGreen, squiggleBlue, squiggleOrange,
 } satisfies Record<string, StaticImageData>; // prettier-ignore
