@@ -10,6 +10,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from app.agent.gate import is_yes
+from app.config import get_settings
 from app.models import Conversation
 from app.schemas import address_city_conflict
 from app.services import catalog, guardrails
@@ -122,7 +123,7 @@ def test_open_hours_when_enforced(client: TestClient, monkeypatch: pytest.Monkey
     monkeypatch.setattr(guardrails, "open_now", lambda *_: False)
     monkeypatch.setattr(catalog, "open_now", lambda *_: False)
     assert add(client, h, "D0001").status_code == 200  # off by default
-    monkeypatch.setattr(guardrails.get_settings(), "enforce_open_hours", True)
+    monkeypatch.setattr(get_settings(), "enforce_open_hours", True)
     assert add(client, h, "D0001").json()["error"] == "restaurant_closed"
     menu = client.get("/api/restaurants/R001/menu", headers=h).json()
     assert menu["restaurant"]["is_open"] is False and menu["restaurant"]["open_now"] is False
@@ -229,7 +230,9 @@ async def test_duplicate_yes_shows_the_order_once(server: str, engine: Engine) -
     g = Genie(server, engine)
     await _preview(g)
     with Session(engine) as db:
-        stale = db.get(Conversation, g.cid).pending  # what a second, concurrent request saw
+        conv = db.get(Conversation, g.cid)
+        assert conv is not None
+        stale = conv.pending  # what a second, concurrent request saw
     await g.say(NEVER, "yes")
     with Session(engine) as db:
         db.get(Conversation, g.cid).pending = stale  # type: ignore[union-attr]
