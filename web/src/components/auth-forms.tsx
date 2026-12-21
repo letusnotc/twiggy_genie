@@ -5,14 +5,14 @@ import { useActionState, useState } from "react";
 import { type FormState, login, signup } from "@/app/actions";
 import { Pill } from "@/components/ds";
 
-const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
-const DIETS = [
+export const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
+export const DIETS = [
   ["veg", "Vegetarian"],
   ["jain", "Jain"],
   ["eggetarian", "Eggetarian"],
   ["nonveg", "Non-veg"],
 ];
-const ALLERGENS = [
+export const ALLERGENS = [
   ["dairy", "Dairy"],
   ["gluten", "Gluten"],
   ["soy", "Soy"],
@@ -22,11 +22,11 @@ const ALLERGENS = [
   ["shellfish", "Shellfish"],
 ];
 
-const input =
+export const input =
   "mt-1 w-full rounded-xl border-2 border-ink bg-cream-light px-3 py-2 text-sm focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-mustard";
-const label = "block text-xs font-bold tracking-widest uppercase";
+export const label = "block text-xs font-bold tracking-widest uppercase";
 
-function Field({ name, text, ...p }: { name: string; text: string } & React.ComponentProps<"input">) {
+export function Field({ name, text, ...p }: { name: string; text: string } & React.ComponentProps<"input">) {
   return (
     <label className={label}>
       {text}

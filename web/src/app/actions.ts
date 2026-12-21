@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { SESSION_COOKIE, backend, errorMessage, sessionToken } from "@/lib/backend";
 
 // `values` echoes the submitted fields (never the password) so a failed submit doesn't wipe the form.
-export type FormState = { error?: string; values?: Record<string, string | string[]> };
+export type FormState = { error?: string; saved?: boolean; values?: Record<string, string | string[]> };
 
 async function startSession(path: string, payload: unknown): Promise<FormState> {
   // Pass the visitor's IP so the backend's per-IP login limits see real clients, not this server.
@@ -65,4 +65,28 @@ export async function logout(): Promise<void> {
   if (token) await backend("/api/auth/logout", { method: "POST", token }).catch(() => undefined);
   (await cookies()).delete(SESSION_COOKIE);
   redirect("/login");
+}
+
+export async function updateProfile(_: FormState, form: FormData): Promise<FormState> {
+  const token = await sessionToken();
+  if (!token) redirect("/login");
+  const res = await backend("/api/me", {
+    method: "PATCH",
+    token,
+    body: JSON.stringify({
+      name: str(form, "name"),
+      city: str(form, "city"),
+      diet: str(form, "diet"),
+      allergens: form.getAll("allergens").map(String),
+      budget: Number(str(form, "budget") || 500),
+      address: str(form, "address"),
+    }),
+  });
+  if (res.status === 401) redirect("/signout");
+  // Echo what was sent so the form keeps it after React resets the form.
+  const values: Record<string, string | string[]> = {};
+  for (const k of ["name", "city", "diet", "budget", "address"]) values[k] = str(form, k);
+  values.allergens = form.getAll("allergens").map(String);
+  if (!res.ok) return { values, error: errorMessage(await res.json().catch(() => null), "Couldn't save your profile") };
+  return { values, saved: true };
 }
