@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+/* Twiggy design system: retro food-poster look (from the Canva "Green and Cream Retro" design).
+   Colours are flat; every illustration uses the same dark-green ink outline. */
+@theme {
+  --color-grove: #1e7b3c; /* primary green: hero, logo, headlines */
+  --color-grove-dark: #17602f;
+  --color-ink: #1b3a2a; /* outlines and body text */
+  --color-cream: #f4ecd6; /* page background */
+  --color-cream-light: #faf5e8;
+  --color-cobalt: #2350c8; /* feature panels */
+  --color-mustard: #f5c518; /* sparkles, highlights */
+  --color-tangerine: #f08a24; /* underline accents */
+
+  --font-display: var(--font-fraunces), Georgia, serif;
+  --font-script: var(--font-yellowtail), cursive;
+  --font-sans: var(--font-dm-sans), system-ui, sans-serif;
+
+  --radius-card: 1.75rem;
+}
+
+@layer base {
+  body {
+    @apply bg-cream font-sans text-ink antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    font-variation-settings: "SOFT" 100;
+  }
+}
+
+/* Green and cream checkerboard trim */
+.checker {
+  height: 1.5rem;
+  background: repeating-conic-gradient(var(--color-grove) 0 25%, var(--color-cream) 0 50%) 0 0 /
+    1.5rem 1.5rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wobble {
+    animation: wobble 3.5s ease-in-out infinite;
+  }
+  @keyframes wobble {
+    0%,
+    100% {
+      transform: rotate(-3deg) translateY(0);
+    }
+    50% {
+      transform: rotate(3deg) translateY(-6px);
+    }
+  }
+}
