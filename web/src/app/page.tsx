@@ -40,7 +40,7 @@ export default function Home() {
 
       {/* Hero */}
       <section className="bg-grove text-cream-light">
-        <div className="mx-auto grid max-w-6xl items-center gap-10 px-6 py-16 md:grid-cols-[1.2fr_1fr] md:py-24">
+        <div className="mx-auto grid max-w-6xl items-center gap-10 px-6 py-20 md:min-h-[85vh] md:grid-cols-[1.1fr_1fr] md:py-28">
           <div>
             <Display>
               Sustainable fast food done <Underline>right</Underline>
@@ -53,8 +53,8 @@ export default function Home() {
             </p>
             <Doodle name="squiggleOrange" className="mt-6 w-16" />
           </div>
-          <PhotoFrame className="aspect-[4/3] bg-gradient-to-b from-[#9cc9ef] to-[#d9ecfa]">
-            <Mascot name="celebrate" className="absolute inset-x-0 bottom-0 mx-auto h-[92%] w-auto" />
+          <PhotoFrame className="aspect-[4/5] bg-gradient-to-b from-[#9cc9ef] to-[#d9ecfa]">
+            <Mascot name="celebrate" className="absolute inset-x-0 bottom-2 mx-auto h-[97%] w-auto" />
           </PhotoFrame>
         </div>
       </section>
