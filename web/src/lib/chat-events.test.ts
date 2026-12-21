@@ -33,9 +33,9 @@ test("the preview still waiting for a yes keeps its buttons", () => {
   assert.equal(replay(saved).find((e) => e.kind === "preview")?.settled, false);
 });
 
-test("streamed text is joined and older chats fall back to messages", () => {
+test("streamed text is joined; chats saved before cards were kept start fresh", () => {
   const streamed: Saved = { messages: [], pending: null, events: [{ type: "text_delta", text: "Namaste!" }] };
   assert.deepEqual(replay(streamed), [{ kind: "genie", text: "Namaste!", streaming: false }]);
   const old: Saved = { messages: [{ role: "user", text: "hello" }], events: [], pending: null };
-  assert.deepEqual(replay(old), [{ kind: "user", text: "hello" }]);
+  assert.deepEqual(replay(old), []);
 });

@@ -3,10 +3,9 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-import { CONV_KEY } from "@/components/app-shell";
 import { Mascot, Pill, Underline } from "@/components/ds";
 import type { Cart, User } from "@/lib/backend";
-import { type Entry, HIDES_NEXT_TEXT, type Saved, reduce, replay, settlePreviews } from "@/lib/chat-events";
+import { type Entry, HIDES_NEXT_TEXT, reduce, rememberChat, settlePreviews } from "@/lib/chat-events";
 import { sseParser } from "@/lib/sse";
 
 export type Pick = { dish_id: string; name: string; restaurant_name: string; price: number; rating: number; eta_minutes: number; veg_type: string };
@@ -46,33 +45,24 @@ const errText = (body: unknown, fallback: string): string => {
   return typeof d === "string" ? d : fallback;
 };
 
-export function Chat({ user, initialCart, picks }: { user: User; initialCart: Cart; picks: Pick[] }) {
-  const [entries, setEntries] = useState<Entry[]>([]);
+export function Chat({
+  user, initialCart, picks, initialEntries, initialConversation,
+}: { user: User; initialCart: Cart; picks: Pick[]; initialEntries: Entry[]; initialConversation: string | null }) {
+  const [entries, setEntries] = useState<Entry[]>(initialEntries);
   const [cart, setCart] = useState(initialCart);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [cartError, setCartError] = useState("");
-  const conversation = useRef<string | null>(null);
+  const conversation = useRef<string | null>(initialConversation);
   const sending = useRef(false); // set synchronously: a double click can't send twice
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const id = localStorage.getItem(CONV_KEY);
-    if (!id) return;
-    let live = true;
-    fetch(`/api/chat/${id}`).then(async (res) => {
-      if (!live) return;
-      if (!res.ok) return localStorage.removeItem(CONV_KEY); // expired, or another user's
-      conversation.current = id;
-      setEntries(replay((await res.json()) as Saved));
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
+    if (!initialConversation) rememberChat(null); // it was expired, another user's, or from before cards were kept
+  }, [initialConversation]);
 
   function newChat() {
-    localStorage.removeItem(CONV_KEY);
+    rememberChat(null);
     conversation.current = null;
     setEntries([]);
   }
@@ -112,7 +102,7 @@ export function Chat({ user, initialCart, picks }: { user: User; initialCart: Ca
           const d = JSON.parse(data);
           if (event === "conversation") {
             conversation.current = d.id;
-            localStorage.setItem(CONV_KEY, d.id);
+            rememberChat(d.id);
           } else if (event === "cart") {
             setCart(d.cart);
           } else if (event === "text" && skipNextText) {

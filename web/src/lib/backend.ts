@@ -3,11 +3,15 @@
 import "server-only";
 
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 
 export const SESSION_COOKIE = "tg_session";
 export const BACKEND_URL = (process.env.BACKEND_URL ?? "http://127.0.0.1:8000").replace(/\/$/, "");
 
 export async function sessionToken(): Promise<string | undefined> {
+  // Signed-in pages are per request: stop prerendering here, before any backend call
+  // (a new HTTP connection reads the clock, which Cache Components refuses while prerendering).
+  await connection();
   return (await cookies()).get(SESSION_COOKIE)?.value;
 }
 

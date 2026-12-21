@@ -1,6 +1,15 @@
 /* Chat events (as streamed by /api/chat and saved with a conversation) to chat entries. */
 import type { CartLine } from "./backend.ts";
 
+/** Cookie with the open chat's id, so the server can draw it straight away after a reload. */
+export const CONV_COOKIE = "tg_conversation";
+
+/** Remember (or with null, forget) the open chat. Browser only. */
+export function rememberChat(id: string | null) {
+  const secure = location.protocol === "https:" ? "; secure" : "";
+  document.cookie = `${CONV_COOKIE}=${id ?? ""}; path=/; max-age=${id ? 7 * 86400 : 0}; samesite=lax${secure}`;
+}
+
 export type Preview = {
   confirmation_id: string;
   restaurant_name: string;
@@ -68,7 +77,7 @@ export type Saved = { messages: { role: "user" | "genie"; text: string }[]; even
 
 /** Redraw a saved chat; only the card still waiting for an answer keeps its buttons. */
 export function replay(conv: Saved): Entry[] {
-  if (!conv.events?.length) return conv.messages.map((m) => ({ kind: m.role, text: m.text })); // older chats
+  if (!conv.events?.length) return []; // saved before cards were kept: start fresh rather than show it bare
   let out: Entry[] = [];
   let skip = false;
   for (const { type, ...d } of conv.events) {

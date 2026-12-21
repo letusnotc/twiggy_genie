@@ -7,8 +7,8 @@ import type { ReactNode } from "react";
 import { logout } from "@/app/actions";
 import { Mascot } from "@/components/ds";
 import type { User } from "@/lib/backend";
+import { rememberChat } from "@/lib/chat-events";
 
-export const CONV_KEY = "tg_conversation"; // the open chat, so a page reload can restore it
 
 const NAV = [
   { href: "/chat", label: "Chat", icon: "M3 11.5 12 4l9 7.5M5 10v10h14V10" },
@@ -30,7 +30,7 @@ const DIET_LABEL = { veg: "Veg", jain: "Jain", eggetarian: "Eggetarian", nonveg:
 export function AppShell({ user, children }: { user: User; children: ReactNode }) {
   const path = usePathname();
   const active = (href: string) => path === href || path.startsWith(`${href}/`);
-  const clearChat = () => localStorage.removeItem(CONV_KEY);
+  const clearChat = () => rememberChat(null);
 
   return (
     <div className="flex min-h-dvh flex-col">
