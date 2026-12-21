@@ -1,0 +1,68 @@
+"use server";
+
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+
+import { SESSION_COOKIE, backend, errorMessage, sessionToken } from "@/lib/backend";
+
+// `values` echoes the submitted fields (never the password) so a failed submit doesn't wipe the form.
+export type FormState = { error?: string; values?: Record<string, string | string[]> };
+
+async function startSession(path: string, payload: unknown): Promise<FormState> {
+  // Pass the visitor's IP so the backend's per-IP login limits see real clients, not this server.
+  const ip = (await headers()).get("x-forwarded-for") ?? "";
+  const res = await backend(path, {
+    method: "POST",
+    body: JSON.stringify(payload),
+    headers: ip ? { "x-forwarded-for": ip } : {},
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    if (res.status === 429) return { error: "Too many attempts. Wait a minute and try again." };
+    return { error: errorMessage(body, "Couldn't sign you in") };
+  }
+  const { token, expires_at } = body as { token: string; expires_at: string };
+  (await cookies()).set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    expires: new Date(expires_at),
+  });
+  return {};
+}
+
+const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
+
+export async function login(_: FormState, form: FormData): Promise<FormState> {
+  const r = await startSession("/api/auth/login", { email: str(form, "email"), password: String(form.get("password") ?? "") });
+  if (r.error) return { ...r, values: { email: str(form, "email") } };
+  redirect("/chat");
+}
+
+export async function signup(_: FormState, form: FormData): Promise<FormState> {
+  const r = await startSession("/api/auth/signup", {
+    name: str(form, "name"),
+    email: str(form, "email"),
+    password: String(form.get("password") ?? ""),
+    city: str(form, "city"),
+    diet: str(form, "diet"),
+    allergens: form.getAll("allergens").map(String),
+    budget: Number(str(form, "budget") || 500),
+    address: str(form, "address"),
+  });
+  if (r.error) {
+    const values: Record<string, string | string[]> = {};
+    for (const k of ["name", "email", "city", "diet", "budget", "address"]) values[k] = str(form, k);
+    values.allergens = form.getAll("allergens").map(String);
+    return { ...r, values };
+  }
+  redirect("/chat");
+}
+
+export async function logout(): Promise<void> {
+  const token = await sessionToken();
+  if (token) await backend("/api/auth/logout", { method: "POST", token }).catch(() => undefined);
+  (await cookies()).delete(SESSION_COOKIE);
+  redirect("/login");
+}

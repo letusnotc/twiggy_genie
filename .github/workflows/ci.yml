@@ -65,6 +65,7 @@ jobs:
       # next-env.d.ts (image and route types) is generated, not committed
       - run: npx next typegen && npx tsc --noEmit
       - run: npm run lint
+      - run: npm test
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
 

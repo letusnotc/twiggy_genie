@@ -95,17 +95,15 @@ export function Blob({
 }
 
 /** Rounded pill button, e.g. "VIEW OUR FULL MENU". */
-export function Pill({ className, variant = "cream", ...p }: ComponentProps<"button"> & { variant?: "cream" | "grove" }) {
-  return (
-    <button
-      className={cx(
-        "rounded-full border-2 border-ink px-6 py-2.5 text-xs font-bold tracking-[0.14em] uppercase shadow-[3px_3px_0_var(--color-ink)] transition hover:-translate-y-0.5 active:translate-y-0 active:shadow-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-mustard",
-        variant === "cream" ? "bg-cream-light text-ink" : "bg-grove text-cream-light",
-        className,
-      )}
-      {...p}
-    />
+export const pillClass = (variant: "cream" | "grove" = "cream", className?: string) =>
+  cx(
+    "inline-block rounded-full border-2 border-ink px-6 py-2.5 text-center text-xs font-bold tracking-[0.14em] uppercase shadow-[3px_3px_0_var(--color-ink)] transition hover:-translate-y-0.5 active:translate-y-0 active:shadow-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-mustard disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0",
+    variant === "cream" ? "bg-cream-light text-ink" : "bg-grove text-cream-light",
+    className,
   );
+
+export function Pill({ className, variant = "cream", ...p }: ComponentProps<"button"> & { variant?: "cream" | "grove" }) {
+  return <button className={pillClass(variant, className)} {...p} />;
 }
 
 /** Rounded frame for photos (or illustrations until real photos exist). */
