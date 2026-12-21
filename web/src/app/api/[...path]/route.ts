@@ -8,6 +8,8 @@ const ALLOWED: [method: string, path: RegExp][] = [
   ["POST", /^chat$/],
   ["GET", /^chat\/[0-9a-f-]{36}$/],
   ["GET", /^cart$/],
+  ["POST", /^cart\/items$/],
+  ["PUT", /^cart\/items$/],
   ["GET", /^me$/],
   ["GET", /^orders\/[0-9a-f-]{36}$/],
   ["POST", /^orders\/[0-9a-f-]{36}\/cancel$/],
@@ -44,4 +46,4 @@ async function handle(req: NextRequest, { params }: { params: Promise<{ path: st
   });
 }
 
-export { handle as GET, handle as POST };
+export { handle as GET, handle as POST, handle as PUT };
