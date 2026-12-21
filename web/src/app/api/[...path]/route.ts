@@ -6,7 +6,6 @@ import { backend, sessionToken } from "@/lib/backend";
 
 const ALLOWED: [method: string, path: RegExp][] = [
   ["POST", /^chat$/],
-  ["GET", /^chat\/[0-9a-f-]{36}$/],
   ["GET", /^cart$/],
   ["POST", /^cart\/items$/],
   ["PUT", /^cart\/items$/],
