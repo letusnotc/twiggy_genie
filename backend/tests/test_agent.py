@@ -85,7 +85,7 @@ class Genie:
         return events
 
     def orders(self) -> list[dict[str, Any]]:
-        return httpx2.get(f"{self.server}/api/orders", headers=self.h).json()  # type: ignore[no-any-return]
+        return httpx2.get(f"{self.server}/api/orders", headers=self.h, timeout=30).json()  # type: ignore[no-any-return]
 
 
 def types_of(events: list[dict[str, Any]]) -> list[str]:

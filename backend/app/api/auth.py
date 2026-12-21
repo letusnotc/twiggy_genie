@@ -23,6 +23,7 @@ from app.schemas import (
     SignupIn,
     TokenOut,
     UserOut,
+    check_address,
 )
 from app.security import ip_key, limiter
 
@@ -86,6 +87,10 @@ def update_me(
         if value is None:
             raise HTTPException(422, f"{field} cannot be null")
         setattr(user, field, value)
+    try:
+        check_address(user.address, user.city)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None  # nothing committed
     if body.city is not None:
         # shortcut: delivery point = city centre; add geocoding when addresses matter for ETA
         user.lat, user.lng = CITY_CENTERS[body.city]

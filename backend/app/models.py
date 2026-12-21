@@ -14,6 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -174,8 +175,14 @@ class Conversation(Base):
     )
     # Gemini Content objects as JSON (keeps thought signatures for multi-turn tool use)
     history: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
-    # the preview awaiting the user's yes: {confirmation_id, total, requires_ack, ack_asked}
+    # what awaits the user's yes: an order preview {kind: "order", confirmation_id, total,
+    # requires_ack, ack_asked} or a destructive tool call {kind: "action", name, args, summary}
     pending: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # limits the user stated in chat, re-applied by code on every later tool call:
+    # {avoid_allergens: [...], max_total: int}
+    constraints: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

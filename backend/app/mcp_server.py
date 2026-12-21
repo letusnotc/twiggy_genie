@@ -118,9 +118,15 @@ def build_mcp(session_factory: Callable[[], SessionFactory]) -> MCPServer:
         ctx: Context,
         restaurant_id: Annotated[str, Field(max_length=8, description="e.g. R001")],
         max_eta_minutes: Annotated[int | None, Field(ge=1, le=240)] = None,
+        avoid_allergens: Annotated[
+            Allergens, Field(description="Extra allergens the user mentioned")
+        ] = [],  # noqa: B006 - pydantic copies defaults
     ) -> MenuOut:
         """A restaurant's dishes that fit the user's profile, with price, spice and ETA."""
-        return run(ctx, lambda db, u: catalog.menu(db, u, restaurant_id, max_eta_minutes))
+        return run(
+            ctx,
+            lambda db, u: catalog.menu(db, u, restaurant_id, max_eta_minutes, avoid_allergens),
+        )
 
     @mcp.tool(annotations=WRITE)
     def add_to_cart(
@@ -164,12 +170,26 @@ def build_mcp(session_factory: Callable[[], SessionFactory]) -> MCPServer:
         return run(ctx, lambda db, u: cart.view(db, u))
 
     @mcp.tool(annotations=WRITE)
-    def preview_order(ctx: Context) -> PreviewOut:
+    def preview_order(
+        ctx: Context,
+        avoid_allergens: Annotated[
+            Allergens, Field(description="Extra allergens the user mentioned")
+        ] = [],  # noqa: B006 - pydantic copies defaults
+        max_total: Annotated[
+            int | None,
+            Field(
+                ge=0,
+                le=100_000,
+                description='Order-total limit the user stated ("under ₹300" → 300); 0 = none',
+            ),
+        ] = None,
+    ) -> PreviewOut:
         """Check the cart and get a confirmation_id (10 min, single use) for place_order.
 
-        Show the preview to the user and wait for an explicit yes before placing.
+        Show the preview to the user and wait for an explicit yes before placing. A total above
+        ₹2,000, the profile budget or max_total comes back with requires_high_value_ack.
         """
-        return run(ctx, lambda db, u: orders.preview(db, u))
+        return run(ctx, lambda db, u: orders.preview(db, u, avoid_allergens, max_total or None))
 
     @mcp.tool(annotations=DESTRUCTIVE)
     def place_order(

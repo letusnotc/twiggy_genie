@@ -11,7 +11,12 @@ from app.models import CartItem, Dish, Restaurant, User
 from app.services.catalog import avoided
 from app.services.errors import CommerceError, not_found
 from app.services.geo import distance_km, eta_minutes
-from app.services.guardrails import MAX_CART_LINES, MAX_QTY_PER_DISH, dish_violations
+from app.services.guardrails import (
+    MAX_CART_LINES,
+    MAX_QTY_PER_DISH,
+    accepts_orders,
+    dish_violations,
+)
 
 
 def _rows(db: Session, user: User) -> list[tuple[CartItem, Dish]]:
@@ -66,9 +71,13 @@ def view(db: Session, user: User) -> CartOut:
     )
 
 
-def cart_hash(cart: CartOut) -> str:
-    """Fingerprint of exactly what would be ordered (dishes, quantities, prices)."""
-    payload = [cart.restaurant_id, [(i.dish_id, i.quantity, i.unit_price) for i in cart.items]]
+def cart_hash(cart: CartOut, address: str) -> str:
+    """Fingerprint of exactly what would be ordered (dishes, quantities, prices) and where to."""
+    payload = [
+        cart.restaurant_id,
+        [(i.dish_id, i.quantity, i.unit_price) for i in cart.items],
+        address,
+    ]
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
@@ -78,7 +87,7 @@ def add(db: Session, user: User, body: AddToCartIn) -> CartOut:
         raise not_found("dish")
     rest = db.get(Restaurant, dish.restaurant_id)
     assert rest is not None  # noqa: S101 - FK guarantees it
-    if not rest.is_open:
+    if not accepts_orders(rest):
         raise CommerceError("restaurant_closed", f"{rest.name} is closed and can't take orders")
     if rest.city != user.city:
         raise CommerceError("out_of_area", f"{rest.name} doesn't deliver to {user.city}")
@@ -100,7 +109,13 @@ def add(db: Session, user: User, body: AddToCartIn) -> CartOut:
 
     existing = next((i for i, d in rows if d.id == dish.id), None)
     if existing is not None:
-        existing.quantity = min(existing.quantity + body.quantity, MAX_QTY_PER_DISH)
+        if existing.quantity + body.quantity > MAX_QTY_PER_DISH:
+            raise CommerceError(
+                "quantity_limit",
+                f"At most {MAX_QTY_PER_DISH} of one dish; the cart already has {existing.quantity}",
+                422,
+            )
+        existing.quantity += body.quantity
     else:
         if len(rows) >= MAX_CART_LINES:
             raise CommerceError("cart_full", f"A cart can hold at most {MAX_CART_LINES} dishes")

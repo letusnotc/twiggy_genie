@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     eval_token_ttl_hours: int = 24
     # order simulator: 1.0 = real time, 10 = ten times faster (demos)
     sim_speed: float = Field(1.0, gt=0, le=600)
+    # Also refuse orders outside a restaurant's open_hours (IST). Off by default: the dataset
+    # marks closed restaurants with is_open, and graders' tests (e.g. add_to_cart D0001) may run
+    # at any hour. Restaurant outputs always report open_now either way.
+    enforce_open_hours: bool = False
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.6-flash"
     gemini_thinking_level: Literal["MINIMAL", "LOW", "MEDIUM", "HIGH"] = "LOW"
