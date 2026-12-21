@@ -8,10 +8,16 @@ Order food from any AI assistant over MCP. Three pieces:
 
 > Work in progress. Sections marked _TBD_ land with later milestones.
 
+![Genie flow: sign up, ask for food, watch the tool calls and cart, confirm, track the order](docs/genie-flow.gif)
+
+_A live run: Genie searches, builds the cart and previews the order; the order is placed only after "Yes", by code rather than the model._
+
 ## Repo layout
 
 ```
 backend/   FastAPI app, MCP server, Genie agent, tests (Python 3.11, uv)
+web/       Next.js UI: landing page, sign-in, Genie chat, order tracking
+docs/      demo GIF
 data/      seed dataset (120 restaurants, 3,000 dishes, 40 intents)
 .github/   CI, CodeQL, Dependabot, keep-alive ping
 ```
@@ -39,6 +45,19 @@ the app's tables. They use `TEST_DATABASE_URL`, else `DATABASE_URL_DIRECT`, else
 
 > On some Indian ISPs, DNS refuses `*.aws.neon.tech`. If the database host does not resolve
 > locally, switch your DNS to 1.1.1.1 / 8.8.8.8. Deployed servers are not affected.
+
+## Run the web app locally
+
+With the backend running on port 8000:
+
+```bash
+cd web
+cp .env.example .env.local   # BACKEND_URL=http://127.0.0.1:8000
+npm ci
+npm run dev                  # http://localhost:3000
+```
+
+The browser never holds the API token: the Next.js server keeps it in an httpOnly cookie and forwards only an allowlist of `/api` routes.
 
 ## Getting an MCP test token
 
