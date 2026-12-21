@@ -65,6 +65,46 @@ Real users: `POST /api/auth/signup` or `/api/auth/login` returns a session token
 - Every request resolves the user from the token; no endpoint accepts a user id.
 - Rate limits: signup 5/min, login 10/min, eval token 30/min, everything else 120/min per IP.
 
+## Commerce API
+
+All endpoints take `Authorization: Bearer <token>` (session, MCP or eval token).
+
+| Method | Path | What |
+|---|---|---|
+| GET | `/api/restaurants` | search: `query, cuisine, veg_only, max_price, min_rating, max_eta_minutes, min_spice, max_spice, avoid_allergens, limit` |
+| GET | `/api/restaurants/{id}/menu` | menu with per-dish ETA (`max_eta_minutes` optional) |
+| GET / DELETE | `/api/cart` | view / clear the cart |
+| POST | `/api/cart/items` | add `{dish_id, quantity, avoid_allergens?, replace_cart?}` |
+| PUT | `/api/cart/items` | set `{dish_id, quantity}` (0 removes): "make it two" |
+| POST | `/api/orders/preview` | returns a `confirmation_id` (10 min, single use) |
+| POST | `/api/orders` | place `{confirmation_id, acknowledge_high_value?}` |
+| GET | `/api/orders`, `/api/orders/{id}` | list / track |
+| POST | `/api/orders/{id}/cancel` | cancel (only while PLACED or ACCEPTED) |
+
+Refusals come back as `{"error": "<code>", "detail": "..."}` with stable codes:
+`unsafe_dish`, `restaurant_closed`, `cart_has_other_restaurant`, `empty_cart`,
+`invalid_confirmation`, `confirmation_used`, `confirmation_expired`, `cart_changed`,
+`high_value_needs_ack`, `not_cancellable`, `not_found`.
+
+**Guardrails live in code** ([`services/guardrails.py`](backend/app/services/guardrails.py)), not in a prompt:
+
+- Diet: veg → veg dishes; jain → veg and Jain-friendly; eggetarian → veg or egg; nonveg → any.
+  Allergens: no overlap with the profile's (plus any added in chat; those can only add).
+  Checked in search, menu, add to cart, preview *and* again at place (the profile may change).
+- Confirmation id: random, single use (row lock), 10-minute expiry, bound to the user and a
+  hash of the exact cart. Any cart change after the preview invalidates it.
+- Above ₹2,000 or above the user's budget, `place` also needs `acknowledge_high_value: true`.
+- The delivery address always comes from the profile; no tool input can change it.
+  Restaurant descriptions are returned as `description_untrusted`.
+- Closed restaurants (`is_open: false`) can't be added, previewed or ordered.
+
+**ETA** = slowest dish's prep time + travel (haversine distance at 20 km/h + 5 min handling).
+Search only returns open restaurants in the user's city.
+
+**Order simulator**: status is derived from `placed_at`, no background jobs (survives restarts):
+PLACED → ACCEPTED (1 min) → PREPARING (2 min) → OUT_FOR_DELIVERY (2 + prep) → DELIVERED (ETA).
+`SIM_SPEED=10` makes it 10× faster for demos.
+
 ## Security baseline
 
 - Secrets only in environment variables (`.env` is git-ignored; see `.env.example`)
