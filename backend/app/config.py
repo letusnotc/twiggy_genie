@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     session_ttl_hours: int = 12
     mcp_token_ttl_days: int = 30
     eval_token_ttl_hours: int = 24
+    # order simulator: 1.0 = real time, 10 = ten times faster (demos)
+    sim_speed: float = Field(1.0, gt=0, le=600)
     gemini_api_key: str = ""
     gemini_model: str = "gemini-helium"
 

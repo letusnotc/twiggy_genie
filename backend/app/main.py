@@ -1,17 +1,19 @@
 import logging
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api import auth, eval
+from app.api import auth, commerce, eval
 from app.config import get_settings
 from app.db import get_db
 from app.security import HardeningMiddleware, limiter
+from app.services.errors import CommerceError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -34,13 +36,18 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=False,  # bearer tokens only, no cookies
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "Mcp-Session-Id", "X-Request-ID"],
     )
     app.add_middleware(HardeningMiddleware, max_body_bytes=settings.max_body_bytes)
 
     app.include_router(auth.router)
     app.include_router(eval.router)
+    app.include_router(commerce.router)
+
+    @app.exception_handler(CommerceError)
+    def _commerce_error(_: Request, exc: CommerceError) -> JSONResponse:
+        return JSONResponse({"error": exc.code, "detail": exc.message}, status_code=exc.status)
 
     @app.get("/healthz", tags=["ops"])
     def healthz(db: Session = Depends(get_db)) -> dict[str, str]:
