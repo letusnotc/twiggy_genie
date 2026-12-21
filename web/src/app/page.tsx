@@ -29,12 +29,12 @@ export default function Home() {
           </p>
           <p className="mt-1 font-script text-2xl text-grove md:text-3xl">Mukherjee Drive, Salt Late</p>
         </div>
-        <div className="mx-auto mt-6 flex max-w-7xl items-end justify-between px-4 pb-2 md:-mt-4">
+        <div className="mx-auto mt-10 flex max-w-7xl items-end justify-between px-4 pb-2 md:mt-14">
           <Mascot name="dosa" priority className="wobble h-auto w-24 sm:w-36 md:w-56 lg:w-80" />
           <Doodle name="sparkle" className="mb-28 hidden w-10 lg:block" />
-          <Mascot name="samosa" priority className="wobble h-auto w-28 [animation-delay:-0.9s] sm:w-40 md:w-64 lg:w-96" />
-          <Doodle name="star" className="mb-40 hidden w-9 lg:block" />
           <Mascot name="chai" priority className="wobble h-auto w-24 [animation-delay:-1.7s] sm:w-36 md:w-56 lg:w-80" />
+          <Doodle name="star" className="mb-40 hidden w-9 lg:block" />
+          <Mascot name="samosa" priority className="wobble h-auto w-28 [animation-delay:-0.9s] sm:w-40 md:w-64 lg:w-96" />
         </div>
         <CheckerBand />
       </header>
