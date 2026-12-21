@@ -9,10 +9,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=(".env", "../.env"), extra="ignore")
 
     app_env: Literal["dev", "test", "prod"] = "dev"
-    database_url: str = ""
-    jwt_secret: str = "dev-only-insecure-secret"  # noqa: S105 - dev default; prod refuses it
+    database_url: str = ""  # pooled: used by the app
+    database_url_direct: str = ""  # direct: used by migrations
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
     max_body_bytes: int = 64 * 1024
+    session_ttl_hours: int = 12
+    mcp_token_ttl_days: int = 30
+    eval_token_ttl_hours: int = 24
     gemini_api_key: str = ""
     gemini_model: str = "gemini-helium"
 
@@ -25,7 +28,6 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     s = Settings()
-    # Fail fast: never boot production with the dev default secret.
-    if s.app_env == "prod" and (s.jwt_secret.startswith("dev-only") or len(s.jwt_secret) < 32):
-        raise RuntimeError("JWT_SECRET must be set to a strong value (>=32 chars) in prod")
+    if s.app_env == "prod" and not s.database_url:
+        raise RuntimeError("DATABASE_URL must be set in prod")
     return s

@@ -2,12 +2,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings, get_settings
-from app.main import create_app
-
-
-@pytest.fixture
-def client() -> TestClient:
-    return TestClient(create_app())
 
 
 def test_healthz_ok_with_security_headers(client: TestClient) -> None:
@@ -20,16 +14,14 @@ def test_healthz_ok_with_security_headers(client: TestClient) -> None:
 
 
 def test_request_id_echoed_only_when_safe(client: TestClient) -> None:
-    assert (
-        client.get("/healthz", headers={"X-Request-ID": "abc-123"}).headers["x-request-id"]
-        == "abc-123"
-    )
+    ok = client.get("/healthz", headers={"X-Request-ID": "abc-123"})
+    assert ok.headers["x-request-id"] == "abc-123"
     evil = client.get("/healthz", headers={"X-Request-ID": "x\tinjected=1"})
     assert evil.headers["x-request-id"] != "x\tinjected=1"
 
 
 def test_oversized_body_rejected(client: TestClient) -> None:
-    r = client.post("/healthz", content=b"x" * (64 * 1024 + 1))
+    r = client.post("/api/auth/login", content=b"x" * (64 * 1024 + 1))
     assert r.status_code == 413
 
 
@@ -43,10 +35,12 @@ def test_cors_origins_parsed_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert Settings().cors_origins == ["https://a.example", "https://b.example"]
 
 
-def test_prod_refuses_weak_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_prod_requires_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_ENV", "prod")
-    monkeypatch.setenv("JWT_SECRET", "short")
+    monkeypatch.setenv("DATABASE_URL", "")
     get_settings.cache_clear()
-    with pytest.raises(RuntimeError):
-        get_settings()
-    get_settings.cache_clear()
+    try:
+        with pytest.raises(RuntimeError):
+            get_settings()
+    finally:
+        get_settings.cache_clear()

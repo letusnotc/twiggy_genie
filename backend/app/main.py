@@ -1,10 +1,17 @@
 import logging
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
+from app.api import auth, eval
 from app.config import get_settings
-from app.security import HardeningMiddleware
+from app.db import get_db
+from app.security import HardeningMiddleware, limiter
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -14,24 +21,30 @@ def create_app() -> FastAPI:
     is_prod = settings.app_env == "prod"
     app = FastAPI(
         title="Twiggy Commerce API",
-        version="0.1.0",
+        version="0.2.0",
         # API docs only outside production
         docs_url=None if is_prod else "/docs",
         redoc_url=None,
         openapi_url=None if is_prod else "/openapi.json",
     )
+    app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore[arg-type]
+    app.add_middleware(SlowAPIMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_credentials=True,
+        allow_credentials=False,  # bearer tokens only, no cookies
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "Mcp-Session-Id", "X-Request-ID"],
     )
     app.add_middleware(HardeningMiddleware, max_body_bytes=settings.max_body_bytes)
 
+    app.include_router(auth.router)
+    app.include_router(eval.router)
+
     @app.get("/healthz", tags=["ops"])
-    def healthz() -> dict[str, str]:
-        # shortcut: no DB check yet; milestone 2 adds SELECT 1 so pings keep Neon warm too
+    def healthz(db: Session = Depends(get_db)) -> dict[str, str]:
+        db.execute(text("SELECT 1"))  # keep-alive pings also keep Neon's compute warm
         return {"status": "ok"}
 
     return app

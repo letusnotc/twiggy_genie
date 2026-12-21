@@ -15,6 +15,18 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: twiggy
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://ci:ci@localhost:5432/twiggy
     defaults:
       run:
         working-directory: backend
@@ -27,7 +39,11 @@ jobs:
       - name: Lint
         run: uv run ruff check . && uv run ruff format --check .
       - name: Type check
-        run: uv run mypy app tests
+        run: uv run mypy app tests scripts
+      - name: Migrations apply cleanly and match the models
+        run: uv run alembic upgrade head && uv run alembic check
+      - name: Seed is idempotent
+        run: uv run python -m scripts.seed && uv run python -m scripts.seed
       - name: Tests
         run: uv run pytest -q
       - name: Dependency audit
