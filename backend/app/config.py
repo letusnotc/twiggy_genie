@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     # order simulator: 1.0 = real time, 10 = ten times faster (demos)
     sim_speed: float = Field(1.0, gt=0, le=600)
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-helium"
+    gemini_model: str = "gemini-3.6-flash"
     gemini_thinking_level: Literal["MINIMAL", "LOW", "MEDIUM", "HIGH"] = "LOW"
     # Genie reaches the commerce tools through our own MCP endpoint, like any other client
     mcp_url: str = "http://127.0.0.1:8000/mcp"

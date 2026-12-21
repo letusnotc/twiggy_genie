@@ -118,7 +118,7 @@ Claude Desktop (`claude_desktop_config.json`, via the `mcp-remote` bridge):
 `preview`, `order`, `error`, `done` (with model calls, tool calls, tokens, cost in ₹, latency).
 Body: `{conversation_id?, message}` or `{conversation_id, action: "confirm" | "cancel"}`.
 
-- **Model**: Gemini (`GEMINI_MODEL`, default `gemini-helium`) via `google-genai`, thinking
+- **Model**: Gemini (`GEMINI_MODEL`, default `gemini-3.6-flash`) via `google-genai`, thinking
   level `LOW`, retries with backoff on 429/5xx. The prompt is versioned (`PROMPT_VERSION`).
 - **Same tools as everyone**: Genie connects to our own `/mcp` with the user's token, so it
   can do exactly what that user can do through any MCP client, and no more.
