@@ -103,7 +103,13 @@ async def get_conversation(
                 if part.get("text") and not part.get("thought")
             ]
             pending = (conv.pending or {}).get("kind", "order") if conv.pending else None
-            return {"id": str(conv.id), "messages": messages, "pending": pending}
+            # events: what the chat showed, cards included (empty for chats from before it was kept)
+            return {
+                "id": str(conv.id),
+                "messages": messages,
+                "events": conv.transcript or [],
+                "pending": pending,
+            }
 
     out = await run_in_threadpool(load)
     if out is None:
