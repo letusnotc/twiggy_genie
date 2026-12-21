@@ -12,10 +12,34 @@ const favorites = [
   ["Homemade Vegan Ice Cream", "Cap things off with a cold treat"],
 ];
 
-const recipe = [
-  { label: "Healthier", color: "cobalt", doodle: "leaf", bg: "bg-[#cfe6b8]" },
-  { label: "Sustainable", color: "grove", doodle: "chilliRed", bg: "bg-[#f6d9a8]" },
-  { label: "Just as Delicious", color: "tangerine", doodle: "steam", bg: "bg-[#f3c77e]" },
+// shortcut: temporary art until the three step illustrations are generated
+const steps = [
+  {
+    label: "Just say it",
+    color: "cobalt",
+    bg: "bg-[#cfe6b8]",
+    art: <Mascot name="chai" className="h-4/5 w-auto" />,
+    line: "\u201cSpicy, under \u20b9300, in 30 min.\u201d Type it like you'd text a friend.",
+  },
+  {
+    label: "Safe for you",
+    color: "grove",
+    bg: "bg-[#f6d9a8]",
+    art: (
+      <div className="flex items-center gap-2">
+        <Doodle name="leaf" className="w-28" />
+        <Doodle name="chilliRed" className="w-32" />
+      </div>
+    ),
+    line: "Your diet and allergies are checked on every dish, every time.",
+  },
+  {
+    label: "Nothing without your yes",
+    color: "tangerine",
+    bg: "bg-[#f3c77e]",
+    art: <Mascot name="celebrate" className="h-4/5 w-auto" />,
+    line: "You see the cart and total first. Twiggy orders only when you say yes.",
+  },
 ] as const;
 
 export default function Home() {
@@ -63,19 +87,20 @@ export default function Home() {
       <section className="relative bg-cream py-16">
         <Doodle name="sparkle" className="absolute top-10 left-[12%] w-7" />
         <Doodle name="star" className="absolute top-14 right-[14%] w-6" />
-        <ScriptTitle className="text-center text-grove">The Green Grillers Co. Recipe</ScriptTitle>
-        <ul className="mx-auto mt-10 grid max-w-6xl gap-8 px-6 sm:grid-cols-3">
-          {recipe.map((r, i) => (
-            <li key={r.label} className="relative">
-              <PhotoFrame className={`grid aspect-square place-items-center ${r.bg}`}>
-                <Doodle name={r.doodle} className="w-1/2" />
-              </PhotoFrame>
-              <Blob color={r.color} shape={i as 0 | 1 | 2} className="absolute -bottom-5 left-1/2 -translate-x-1/2 -rotate-6">
-                {r.label}
-              </Blob>
+        <ScriptTitle className="text-center text-grove">Three bites to your order</ScriptTitle>
+        <ol className="mx-auto mt-10 grid max-w-6xl gap-10 px-6 sm:grid-cols-3">
+          {steps.map((s, i) => (
+            <li key={s.label}>
+              <div className="relative">
+                <PhotoFrame className={`grid aspect-square place-items-center ${s.bg}`}>{s.art}</PhotoFrame>
+                <Blob color={s.color} shape={i as 0 | 1 | 2} className="absolute -bottom-5 left-1/2 -translate-x-1/2 -rotate-6 whitespace-nowrap">
+                  {s.label}
+                </Blob>
+              </div>
+              <p className="mx-auto mt-10 max-w-xs text-center text-sm leading-relaxed">{s.line}</p>
             </li>
           ))}
-        </ul>
+        </ol>
       </section>
 
       {/* Crowd favorites */}
