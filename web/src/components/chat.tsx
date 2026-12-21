@@ -187,6 +187,17 @@ export function Chat({ user, initialCart }: { user: User; initialCart: Cart }) {
           <form action={logout} onSubmit={() => localStorage.removeItem(CONV_KEY)}>
             <Pill className="px-4 py-1.5">Log out</Pill>
           </form>
+          <Link
+            href="/profile"
+            aria-label="Your profile"
+            title="Your profile"
+            className="grid size-9 place-items-center rounded-full border-2 border-ink bg-mustard hover:bg-tangerine focus-visible:outline-3 focus-visible:outline-mustard"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" />
+            </svg>
+          </Link>
         </div>
       </header>
 
