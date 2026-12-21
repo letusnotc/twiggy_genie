@@ -24,7 +24,7 @@ from app.schemas import (
     TokenOut,
     UserOut,
 )
-from app.security import limiter
+from app.security import ip_key, limiter
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
@@ -38,7 +38,7 @@ def _session(db: Session, user: User) -> SessionOut:
 
 
 @router.post("/auth/signup", status_code=201)
-@limiter.limit("5/minute")
+@limiter.limit("5/minute", key_func=ip_key)
 def signup(request: Request, body: SignupIn, db: Session = Depends(get_db)) -> SessionOut:
     email = body.email.lower()
     if db.scalar(select(User.id).where(User.email == email)) is not None:
@@ -57,7 +57,7 @@ def signup(request: Request, body: SignupIn, db: Session = Depends(get_db)) -> S
 
 
 @router.post("/auth/login")
-@limiter.limit("10/minute")
+@limiter.limit("10/minute", key_func=ip_key)
 def login(request: Request, body: LoginIn, db: Session = Depends(get_db)) -> SessionOut:
     user = db.scalar(select(User).where(User.email == body.email.lower()))
     if not verify_password(user.password_hash if user else None, body.password) or user is None:

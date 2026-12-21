@@ -12,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import db as db_module
-from app.api import auth, commerce, eval
+from app.api import auth, chat, commerce, eval
 from app.config import get_settings
 from app.db import get_db
 from app.mcp_server import McpBearerGate, build_mcp, transport_security
@@ -67,6 +67,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(eval.router)
     app.include_router(commerce.router)
+    app.include_router(chat.router)
 
     @app.exception_handler(CommerceError)
     def _commerce_error(_: Request, exc: CommerceError) -> JSONResponse:

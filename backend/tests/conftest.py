@@ -2,10 +2,14 @@
 so they never touch the app's own tables (even when pointed at the Neon database)."""
 
 import os
+import socket
+import threading
+import time
 import uuid
 from collections.abc import Iterator
 
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import sessionmaker
@@ -68,3 +72,30 @@ def signup_payload(**overrides: object) -> dict[str, object]:
     }
     body.update(overrides)
     return body
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@pytest.fixture
+def server(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """A real uvicorn server on a free port; Genie's MCP calls loop back to it."""
+    factory = sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(db_module, "get_sessionmaker", lambda: factory)
+    limiter.reset()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    monkeypatch.setattr(get_settings(), "mcp_url", f"http://127.0.0.1:{port}/mcp")
+    srv = uvicorn.Server(uvicorn.Config(create_app(), port=port, log_level="warning"))
+    t = threading.Thread(target=srv.run, daemon=True)
+    t.start()
+    deadline = time.monotonic() + 20
+    while not srv.started:
+        assert time.monotonic() < deadline, "server did not start"
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    srv.should_exit = True
+    t.join(timeout=10)

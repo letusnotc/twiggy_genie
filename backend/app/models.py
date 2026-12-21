@@ -161,3 +161,22 @@ class Order(Base):
     eta_minutes: Mapped[int] = mapped_column(Integer)
     placed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Conversation(Base):
+    """A Genie chat. History is stored server-side so the client can't forge a "yes"."""
+
+    __tablename__ = "conversations"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    # Gemini Content objects as JSON (keeps thought signatures for multi-turn tool use)
+    history: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    # the preview awaiting the user's yes: {confirmation_id, total, requires_ack, ack_asked}
+    pending: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

@@ -111,6 +111,35 @@ Claude Desktop (`claude_desktop_config.json`, via the `mcp-remote` bridge):
   "args": ["mcp-remote", "https://<backend>/mcp", "--header", "Authorization:Bearer tg_..."] } } }
 ```
 
+## Genie agent
+
+`POST /api/chat` (bearer token) runs one Genie turn and streams Server-Sent Events:
+`conversation`, `text_delta`, `text`, `tool_call`, `tool_result`, `cart`, `clarify`,
+`preview`, `order`, `error`, `done` (with model calls, tool calls, tokens, cost in ₹, latency).
+Body: `{conversation_id?, message}` or `{conversation_id, action: "confirm" | "cancel"}`.
+
+- **Model**: Gemini (`GEMINI_MODEL`, default `gemini-3.6-flash`) via `google-genai`, thinking
+  level `LOW`, retries with backoff on 429/5xx. The prompt is versioned (`PROMPT_VERSION`).
+- **Same tools as everyone**: Genie connects to our own `/mcp` with the user's token, so it
+  can do exactly what that user can do through any MCP client, and no more.
+- **Why the confirmation lives in code**: the model is never given `place_order`. When it
+  calls `preview_order`, the turn ends and the confirmation id is stored server-side with
+  the conversation. Only a message the gate classifies as a bare "yes" (or the UI's confirm
+  button) makes the orchestrator place the order with that stored id. "yes but make it two"
+  is not a yes. Above ₹2,000 or the user's budget it asks twice. A prompt injection can't
+  talk the model into ordering, because the model has no way to order.
+- **Ask vs act**: the prompt tells the model to act on any concrete anchor (dish, cuisine,
+  taste, price, time) and to call `ask_user` with one question only when there's nothing to go
+  on. `ask_user` ends the turn in code, so it can't ask several questions in a row.
+- **Injection**: restaurant-supplied text (`*_untrusted` fields) is stripped before tool
+  results reach the model, and the server-side guardrails still apply whatever the model does.
+- **Limits**: at most `AGENT_MAX_STEPS` (8) model calls per message; 20 chat requests per
+  minute per token; messages up to 2,000 characters; conversations keep the last 60 turns.
+- History is stored server-side (`conversations` table), so a client can't forge a "yes".
+
+Tests drive the orchestrator with a scripted fake model, so the rules above are verified
+without depending on what an LLM decides.
+
 ## Commerce API
 
 All endpoints take `Authorization: Bearer <token>` (session, MCP or eval token).

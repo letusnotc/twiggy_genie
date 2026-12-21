@@ -19,7 +19,16 @@ class Settings(BaseSettings):
     # order simulator: 1.0 = real time, 10 = ten times faster (demos)
     sim_speed: float = Field(1.0, gt=0, le=600)
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-helium"
+    gemini_model: str = "gemini-3.6-flash"
+    gemini_thinking_level: Literal["MINIMAL", "LOW", "MEDIUM", "HIGH"] = "LOW"
+    # Genie reaches the commerce tools through our own MCP endpoint, like any other client
+    mcp_url: str = "http://127.0.0.1:8000/mcp"
+    agent_max_steps: int = Field(8, ge=1, le=20)  # model calls per user message
+    # cost reporting: gemini-3.6-flash list price per 1M tokens (thinking tokens bill as output),
+    # and a fixed FX rate. shortcut: ignores the $0.75/$3.75 promo that ends 2026-12-31.
+    llm_usd_per_m_input: float = 1.50
+    llm_usd_per_m_output: float = 7.50
+    usd_inr: float = 85.0
 
     @field_validator("cors_origins", mode="before")
     @classmethod
