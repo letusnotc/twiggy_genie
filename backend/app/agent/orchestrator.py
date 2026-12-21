@@ -42,6 +42,8 @@ CART_TOOLS = {"add_to_cart", "update_cart_item", "clear_cart", "view_cart"}
 STICKY_TOOLS = {"search_restaurants", "get_menu", "add_to_cart", "preview_order"}
 KNOWN_ALLERGENS = set(get_args(Allergen))
 MAX_HISTORY = 60  # Content entries kept per conversation
+MAX_TRANSCRIPT = 200  # chat events kept for redrawing the chat after a reload
+SHOWN = {"text", "preview", "order", "confirm_action", "error"}  # kept as sent
 
 
 @dataclass
@@ -51,6 +53,7 @@ class Turn:
     pending: dict[str, Any] | None
     constraints: dict[str, Any]
     sessions: Callable[[], Session]
+    transcript: list[dict[str, Any]] = field(default_factory=list)
     model_calls: int = 0
     tool_calls: list[str] = field(default_factory=list)
     input_tokens: int = 0
@@ -61,6 +64,19 @@ class Turn:
     def say(self, text: str) -> Event:
         self.history.append(types.Content(role="model", parts=[types.Part(text=text)]))
         return {"type": "text", "text": text}
+
+    def show(self, e: Event) -> Event:
+        """Note an event the chat displays, so a reload can redraw the chat with its cards."""
+        kind, last = e["type"], self.transcript[-1] if self.transcript else None
+        if kind == "text_delta" and last and last["type"] == "text_delta":
+            last["text"] += e["text"]
+        elif kind == "text_delta" or kind in SHOWN:
+            self.transcript.append(dict(e))
+        elif kind == "tool_call":
+            self.transcript.append({"type": kind, "name": e["name"], "args": e["args"]})
+        elif kind == "tool_result":  # results can be large (search): keep only the outcome
+            self.transcript.append({"type": kind, "name": e["name"], "ok": e["ok"]})
+        return e
 
     def stats(self) -> dict[str, Any]:
         s = get_settings()
@@ -100,6 +116,7 @@ def _load(sessions: Callable[[], Session], user_id: uuid.UUID, cid: uuid.UUID | 
             pending=conv.pending,
             constraints=dict(conv.constraints or {}),
             sessions=sessions,
+            transcript=list(conv.transcript or []),
         )
 
 
@@ -121,6 +138,7 @@ def _save(sessions: Callable[[], Session], t: Turn) -> None:
         conv.history = [c.model_dump(mode="json", exclude_none=True) for c in _trim(t.history)]
         conv.pending = t.pending
         conv.constraints = t.constraints
+        conv.transcript = t.transcript[-MAX_TRANSCRIPT:]
         db.commit()
 
 
@@ -140,28 +158,32 @@ async def run_turn(
     """Stream events for one user message (or a confirm/cancel button press)."""
     t = await run_in_threadpool(_load, sessions, user_id, conversation_id)
     yield {"type": "conversation", "id": str(t.conversation_id)}
+    if message:
+        t.transcript.append({"type": "user", "text": message})
     try:
         async with connect(get_settings().mcp_url, bearer) as tools:
             if t.pending and (action == "confirm" or (message and is_yes(message))):
                 t.history.append(_user_text(message or "yes"))
                 async for e in _confirm(t, tools):
-                    yield e
+                    yield t.show(e)
             elif t.pending and (action == "cancel" or (message and is_no(message))):
                 t.history.append(_user_text(message or "no"))
                 kind = t.pending.get("kind", "order")
                 t.pending = None
-                yield t.say(
-                    "Okay, I won't place it. Want to change anything?"
-                    if kind == "order"
-                    else "Okay, I won't do that."
+                yield t.show(
+                    t.say(
+                        "Okay, I won't place it. Want to change anything?"
+                        if kind == "order"
+                        else "Okay, I won't do that."
+                    )
                 )
             elif message:
                 t.pending = None  # anything else moves on from the preview
                 t.history.append(_user_text(message))
                 async for e in _agent_loop(t, tools, llm):
-                    yield e
+                    yield t.show(e)
             else:
-                yield t.say("There's nothing waiting for your confirmation.")
+                yield t.show(t.say("There's nothing waiting for your confirmation."))
     except Exception:
         # Don't persist a half-finished turn (it could leave a tool call without a response).
         log.exception("genie turn failed conv=%s", t.conversation_id)

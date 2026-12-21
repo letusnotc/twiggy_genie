@@ -253,3 +253,16 @@ async def test_conversation_can_be_restored_after_reload(server: str, engine: En
     ]
     other = Genie(server, engine)
     assert httpx2.get(f"{server}/api/chat/{g.cid}", headers=other.h, timeout=30).status_code == 404
+
+
+@pytest.mark.anyio
+async def test_restored_chat_keeps_preview_and_order_cards(server: str, engine: Engine) -> None:
+    g = Genie(server, engine)
+    await _preview(g)
+    await g.say(NEVER, None, action="confirm")
+    r = httpx2.get(f"{server}/api/chat/{g.cid}", headers=g.h, timeout=30).json()
+    kinds = [e["type"] for e in r["events"]]
+    assert kinds[0] == "user" and "preview" in kinds and "order" in kinds
+    assert kinds.index("preview") < kinds.index("order")
+    assert all("data" not in e for e in r["events"] if e["type"] == "tool_result")  # kept small
+    assert r["pending"] is None

@@ -5,30 +5,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { CONV_KEY } from "@/components/app-shell";
 import { Mascot, Pill, Underline } from "@/components/ds";
-import type { Cart, CartLine, User } from "@/lib/backend";
+import type { Cart, User } from "@/lib/backend";
+import { type Entry, HIDES_NEXT_TEXT, type Saved, reduce, replay, settlePreviews } from "@/lib/chat-events";
 import { sseParser } from "@/lib/sse";
-
-type Preview = {
-  confirmation_id: string;
-  restaurant_name: string;
-  items: CartLine[];
-  total: number;
-  eta_minutes: number;
-  deliver_to: string;
-  requires_high_value_ack: boolean;
-};
-type Order = { id: string; restaurant_name: string; total: number; eta_minutes_remaining: number; status: string };
-type Stats = { tool_calls: number; cost_inr: number; latency_ms: number; input_tokens: number; output_tokens: number };
-
-type Entry =
-  | { kind: "user"; text: string }
-  | { kind: "genie"; text: string; streaming?: boolean }
-  | { kind: "tool"; name: string; args: unknown; ok?: boolean; data?: unknown }
-  | { kind: "preview"; preview: Preview; settled: boolean }
-  | { kind: "ask_confirm"; question: string; settled: boolean }
-  | { kind: "order"; order: Order }
-  | { kind: "error"; text: string }
-  | { kind: "stats"; stats: Stats };
 
 export type Pick = { dish_id: string; name: string; restaurant_name: string; price: number; rating: number; eta_minutes: number; veg_type: string };
 
@@ -84,9 +63,8 @@ export function Chat({ user, initialCart, picks }: { user: User; initialCart: Ca
     fetch(`/api/chat/${id}`).then(async (res) => {
       if (!live) return;
       if (!res.ok) return localStorage.removeItem(CONV_KEY); // expired, or another user's
-      const conv: { messages: { role: "user" | "genie"; text: string }[] } = await res.json();
       conversation.current = id;
-      setEntries(conv.messages.map((m) => ({ kind: m.role, text: m.text })));
+      setEntries(replay((await res.json()) as Saved));
     });
     return () => {
       live = false;
@@ -104,14 +82,12 @@ export function Chat({ user, initialCart, picks }: { user: User; initialCart: Ca
   }, [entries]);
 
   const update = (fn: (e: Entry[]) => Entry[]) => setEntries((prev) => fn(prev));
-  const settlePreviews = (e: Entry[]) =>
-    e.map((x) => (x.kind === "preview" || x.kind === "ask_confirm" ? { ...x, settled: true } : x));
 
   async function send(body: { message?: string; action?: "confirm" | "cancel" }) {
     if (sending.current) return;
     sending.current = true;
     setBusy(true);
-    if (body.message) update((e) => [...settlePreviews(e), { kind: "user", text: body.message! }]);
+    if (body.message) update((e) => reduce(e, "user", { text: body.message }));
     if (body.action) update(settlePreviews);
     let skipNextText = false; // the preview/order cards already show what the closing text says
     try {
@@ -134,54 +110,17 @@ export function Chat({ user, initialCart, picks }: { user: User; initialCart: Ca
         if (done) break;
         for (const { event, data } of feed(value)) {
           const d = JSON.parse(data);
-          switch (event) {
-            case "conversation":
-              conversation.current = d.id;
-              localStorage.setItem(CONV_KEY, d.id);
-              break;
-            case "text_delta":
-              update((e) => {
-                const last = e.at(-1);
-                return last?.kind === "genie" && last.streaming
-                  ? [...e.slice(0, -1), { ...last, text: last.text + d.text }]
-                  : [...e, { kind: "genie", text: d.text, streaming: true }];
-              });
-              break;
-            case "text":
-              if (skipNextText) skipNextText = false;
-              else update((e) => [...e, { kind: "genie", text: d.text }]);
-              break;
-            case "tool_call":
-              update((e) => [...e, { kind: "tool", name: d.name, args: d.args }]);
-              break;
-            case "tool_result":
-              update((e) => {
-                const i = e.findLastIndex((x) => x.kind === "tool" && x.name === d.name && x.ok === undefined);
-                return i < 0 ? e : e.map((x, j) => (j === i ? { ...x, ok: d.ok, data: d.data } : x));
-              });
-              break;
-            case "cart":
-              setCart(d.cart);
-              break;
-            case "confirm_action":
-              skipNextText = true;
-              update((e) => [...settlePreviews(e), { kind: "ask_confirm", question: d.question, settled: false }]);
-              break;
-            case "preview":
-              skipNextText = true;
-              update((e) => [...settlePreviews(e), { kind: "preview", preview: d.preview, settled: false }]);
-              break;
-            case "order":
-              skipNextText = true;
-              update((e) => [...settlePreviews(e), { kind: "order", order: d.order }]);
-              setCart((c) => ({ ...c, items: [], item_count: 0, total: 0, restaurant_id: null, restaurant_name: null, eta_minutes: null }));
-              break;
-            case "error":
-              update((e) => [...e, { kind: "error", text: d.message }]);
-              break;
-            case "done":
-              update((e) => [...e.map((x) => (x.kind === "genie" ? { ...x, streaming: false } : x)), { kind: "stats", stats: d.stats }]);
-              break;
+          if (event === "conversation") {
+            conversation.current = d.id;
+            localStorage.setItem(CONV_KEY, d.id);
+          } else if (event === "cart") {
+            setCart(d.cart);
+          } else if (event === "text" && skipNextText) {
+            skipNextText = false;
+          } else {
+            if (HIDES_NEXT_TEXT.has(event)) skipNextText = true;
+            if (event === "order") setCart((c) => ({ ...c, items: [], item_count: 0, total: 0, restaurant_id: null, restaurant_name: null, eta_minutes: null }));
+            update((e) => reduce(e, event, d));
           }
         }
       }
@@ -380,7 +319,7 @@ function EntryView({ entry: e, busy, onConfirm, onCancel }: { entry: Entry; busy
   switch (e.kind) {
     case "user":
       return (
-        <li className="ml-auto max-w-[80%] rounded-3xl rounded-br-md border-2 border-ink bg-grove px-4 py-2.5 text-sm text-cream-light">
+        <li className="ml-auto w-fit max-w-[80%] rounded-3xl rounded-br-md border-2 border-ink bg-grove px-4 py-2.5 text-sm text-cream-light">
           {e.text}
         </li>
       );

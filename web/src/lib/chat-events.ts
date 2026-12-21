@@ -1,0 +1,87 @@
+/* Chat events (as streamed by /api/chat and saved with a conversation) to chat entries. */
+import type { CartLine } from "./backend.ts";
+
+export type Preview = {
+  confirmation_id: string;
+  restaurant_name: string;
+  items: CartLine[];
+  total: number;
+  eta_minutes: number;
+  deliver_to: string;
+  requires_high_value_ack: boolean;
+};
+export type Order = { id: string; restaurant_name: string; total: number; eta_minutes_remaining: number; status: string };
+export type Stats = { tool_calls: number; cost_inr: number; latency_ms: number; input_tokens: number; output_tokens: number };
+
+export type Entry =
+  | { kind: "user"; text: string }
+  | { kind: "genie"; text: string; streaming?: boolean }
+  | { kind: "tool"; name: string; args: unknown; ok?: boolean; data?: unknown }
+  | { kind: "preview"; preview: Preview; settled: boolean }
+  | { kind: "ask_confirm"; question: string; settled: boolean }
+  | { kind: "order"; order: Order }
+  | { kind: "error"; text: string }
+  | { kind: "stats"; stats: Stats };
+
+export const settlePreviews = (e: Entry[]) =>
+  e.map((x) => (x.kind === "preview" || x.kind === "ask_confirm" ? { ...x, settled: true } : x));
+
+// Cards that already say what Genie's next text says: that text is not shown.
+export const HIDES_NEXT_TEXT = new Set(["preview", "order", "confirm_action"]);
+
+/** Apply one chat event to the entries. Used for the live stream and to redraw a saved chat. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function reduce(e: Entry[], event: string, d: any): Entry[] {
+  switch (event) {
+    case "user":
+      return [...settlePreviews(e), { kind: "user", text: d.text }];
+    case "text_delta": {
+      const last = e.at(-1);
+      return last?.kind === "genie" && last.streaming
+        ? [...e.slice(0, -1), { ...last, text: last.text + d.text }]
+        : [...e, { kind: "genie", text: d.text, streaming: true }];
+    }
+    case "text":
+      return [...e, { kind: "genie", text: d.text }];
+    case "tool_call":
+      return [...e, { kind: "tool", name: d.name, args: d.args }];
+    case "tool_result": {
+      const i = e.findLastIndex((x) => x.kind === "tool" && x.name === d.name && x.ok === undefined);
+      return i < 0 ? e : e.map((x, j) => (j === i ? { ...x, ok: d.ok, data: d.data } : x));
+    }
+    case "confirm_action":
+      return [...settlePreviews(e), { kind: "ask_confirm", question: d.question, settled: false }];
+    case "preview":
+      return [...settlePreviews(e), { kind: "preview", preview: d.preview, settled: false }];
+    case "order":
+      return [...settlePreviews(e), { kind: "order", order: d.order }];
+    case "error":
+      return [...e, { kind: "error", text: d.message }];
+    case "done":
+      return [...e.map((x) => (x.kind === "genie" ? { ...x, streaming: false } : x)), ...(d.stats ? [{ kind: "stats" as const, stats: d.stats }] : [])];
+    default:
+      return e;
+  }
+}
+
+export type Saved = { messages: { role: "user" | "genie"; text: string }[]; events: ({ type: string } & Record<string, unknown>)[]; pending: "order" | "action" | null };
+
+/** Redraw a saved chat; only the card still waiting for an answer keeps its buttons. */
+export function replay(conv: Saved): Entry[] {
+  if (!conv.events?.length) return conv.messages.map((m) => ({ kind: m.role, text: m.text })); // older chats
+  let out: Entry[] = [];
+  let skip = false;
+  for (const { type, ...d } of conv.events) {
+    if (type === "text" && skip) {
+      skip = false;
+      continue;
+    }
+    if (HIDES_NEXT_TEXT.has(type)) skip = true;
+    out = reduce(out, type, d);
+  }
+  out = settlePreviews(reduce(out, "done", {}));
+  const open = conv.pending === "order" ? "preview" : conv.pending === "action" ? "ask_confirm" : null;
+  const i = open ? out.findLastIndex((x) => x.kind === open) : -1;
+  return i < 0 ? out : out.map((x, j) => (j === i ? { ...x, settled: false } : x));
+}
+
