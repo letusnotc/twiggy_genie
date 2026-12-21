@@ -24,10 +24,10 @@ export default function Home() {
       {/* Masthead */}
       <header className="relative bg-cream pt-12 md:pt-16">
         <div className="mx-auto max-w-6xl px-6 text-center">
-          <p className="font-display text-5xl font-black tracking-tight text-grove uppercase md:text-7xl">
-            Green Grillers Co.
+          <p className="font-display text-7xl font-black tracking-tight text-grove uppercase md:text-9xl">
+            Twiggy
           </p>
-          <p className="mt-1 font-script text-2xl text-grove md:text-3xl">Mukherjee Drive, Salt Late</p>
+          <p className="mt-1 font-script text-2xl text-grove md:text-3xl">Food, ordered by Genie</p>
         </div>
         <div className="mx-auto mt-10 flex max-w-7xl items-end justify-between px-4 pb-2 md:mt-14">
           <Mascot name="dosa" priority className="wobble h-auto w-24 sm:w-36 md:w-56 lg:w-80" />
