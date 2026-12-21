@@ -7,6 +7,8 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 from starlette.middleware.base import BaseHTTPMiddleware
 
 log = logging.getLogger("twiggy.http")
@@ -47,3 +49,8 @@ class HardeningMiddleware(BaseHTTPMiddleware):
         response.headers["X-Request-ID"] = rid
         log.info("%s %s %s rid=%s", request.method, request.url.path, response.status_code, rid)
         return response
+
+
+# shortcut: in-memory rate limits, per process; move to Redis if we run more than one instance.
+# Client IP comes from X-Forwarded-For only when uvicorn runs with --proxy-headers (Render).
+limiter = Limiter(key_func=get_remote_address, default_limits=["120/minute"])
