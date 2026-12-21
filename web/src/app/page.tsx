@@ -44,13 +44,12 @@ export default function Home() {
         <div className="mx-auto grid max-w-6xl items-center gap-10 px-6 py-16 md:grid-cols-[1.2fr_1fr] md:py-24">
           <div>
             <Display>
-              Sustainable fast food done <Underline>right</Underline>
+              Hungry? Just tell <Underline>Twiggy</Underline>
             </Display>
             <p className="mt-8 max-w-md text-sm leading-relaxed text-cream/90">
-              What&apos;s special about your product, service, or company? Use this space to highlight the
-              things that set you apart from your competition, whether it&apos;s a special feature, a
-              unique philosophy, or awards and recognition that you have received. Think of this as
-              your elevator pitch to get the reader&apos;s attention.
+              Tell Twiggy what you&apos;re craving, like &ldquo;something spicy under ₹300 in 30
+              minutes&rdquo;. It finds dishes that fit your diet and allergies, builds your cart, and
+              only places the order when you say yes.
             </p>
             <Doodle name="squiggleOrange" className="mt-6 w-16" />
           </div>
