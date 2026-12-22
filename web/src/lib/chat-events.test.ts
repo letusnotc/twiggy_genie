@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { type Saved, replay } from "./chat-events.ts";
+import { type Entry, type Saved, groupSteps, replay } from "./chat-events.ts";
 
 const preview = { confirmation_id: "c1", restaurant_name: "Tadka Co", items: [], total: 270, eta_minutes: 36, deliver_to: "", requires_high_value_ack: false };
 const order = { id: "o1", restaurant_name: "Tadka Co", total: 270, eta_minutes_remaining: 36, status: "PLACED" };
@@ -38,4 +38,14 @@ test("streamed text is joined; chats saved before cards were kept start fresh", 
   assert.deepEqual(replay(streamed), [{ kind: "genie", text: "Namaste!", streaming: false }]);
   const old: Saved = { messages: [{ role: "user", text: "hello" }], events: [], pending: null };
   assert.deepEqual(replay(old), []);
+});
+
+test("tool calls in a row become one list; calls that became a question are left out", () => {
+  const search = { kind: "tool", name: "search_restaurants", ok: true, summary: "Searched" } as const;
+  const add = { kind: "tool", name: "add_to_cart", ok: false, summary: "Refused" } as const;
+  const waiting = { kind: "tool", name: "clear_cart" } as const;
+  const text = { kind: "genie", text: "Sure" } as const;
+  const entries: Entry[] = [search, add, text, { kind: "tool", name: "ask_user" }, waiting];
+  assert.deepEqual(groupSteps(entries, false), [{ kind: "steps", steps: [search, add] }, text]);
+  assert.deepEqual(groupSteps(entries, true).at(-1), { kind: "steps", steps: [waiting] }); // running now
 });

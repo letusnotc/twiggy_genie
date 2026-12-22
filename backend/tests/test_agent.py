@@ -298,3 +298,22 @@ def test_chat_validation_and_auth(
 
     monkeypatch.setattr(llm_module, "get_llm", no_key)
     assert httpx2.post(f"{server}/api/chat", headers=g.h, json={"message": "hi"}).status_code == 503
+
+
+@pytest.mark.anyio
+async def test_my_usual_reorders_from_past_orders(server: str, engine: Engine) -> None:
+    g = Genie(server, engine)
+    await _preview(g)
+    await g.say(NEVER, "yes")
+
+    def add_what_it_returned(contents: list[types.Content]) -> list[types.Part]:
+        r = (contents[-1].parts or [])[0].function_response
+        assert r is not None and r.response is not None
+        item = r.response["items"][0]
+        return call("add_to_cart", dish_id=item["dish_id"], quantity=item["quantity"])
+
+    llm = FakeLLM(call("get_usual"), add_what_it_returned, call("preview_order"))
+    ev = await g.say(llm, "my usual please")
+    traced = [e["summary"] for e in ev if e["type"] == "tool_result"]
+    assert traced[0].startswith("Looked at your past orders → ")
+    assert "preview" in types_of(ev) and len(g.orders()) == 1  # still waits for a yes

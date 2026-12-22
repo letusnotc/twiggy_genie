@@ -153,6 +153,24 @@ class PlaceOrderIn(BaseModel):
     )
 
 
+class UsualItem(BaseModel):
+    dish_id: str
+    name: str
+    quantity: int
+    price: int = Field(description="Today's price")
+    available: bool
+    reason: str | None = Field(None, description="Why it can't be ordered now")
+
+
+class UsualOut(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    times_ordered: int
+    items: list[UsualItem]
+    total: int = Field(description="Available items at today's prices")
+    can_reorder: bool = Field(description="Restaurant takes orders and something is available")
+
+
 class TimelineEntry(BaseModel):
     status: OrderStatus
     at: datetime

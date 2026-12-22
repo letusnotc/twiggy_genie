@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { Mascot, Pill, Underline } from "@/components/ds";
 import type { Cart, User } from "@/lib/backend";
-import { type Entry, HIDES_NEXT_TEXT, reduce, rememberChat, settlePreviews } from "@/lib/chat-events";
+import { type Entry, HIDES_NEXT_TEXT, type Order, groupSteps, reduce, rememberChat, settlePreviews } from "@/lib/chat-events";
 import { sseParser } from "@/lib/sse";
+import { ORDER_STEPS, useOrder } from "@/lib/use-order";
 
+export type Usual = { restaurant_name: string; times_ordered: number; can_reorder: boolean };
 export type Pick = { dish_id: string; name: string; restaurant_name: string; price: number; rating: number; eta_minutes: number; veg_type: string };
 
 const SUGGESTIONS: [emoji: string, label: string, prompt: string][] = [
@@ -21,7 +24,7 @@ const SUGGESTIONS: [emoji: string, label: string, prompt: string][] = [
 
 // What Genie is doing, read from the tools it calls. Diet, allergies and budget are checked in code at each step.
 const STEPS = [
-  { key: "search", label: "Search", doing: "searching", tools: ["search_restaurants", "get_menu"] },
+  { key: "search", label: "Search", doing: "searching", tools: ["search_restaurants", "get_menu", "get_usual"] },
   { key: "cart", label: "Cart", doing: "filling your cart", tools: ["add_to_cart", "update_cart_item", "view_cart", "clear_cart"] },
   { key: "preview", label: "Preview", doing: "checking and pricing it", tools: ["preview_order"] },
   { key: "order", label: "Order", doing: "placing the order", tools: [] as string[] },
@@ -39,6 +42,8 @@ function stageOf(entries: Entry[]): number {
   return stage;
 }
 
+const toolName = (name: string) => name.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
+
 // Commerce errors come back as {"error": code, "detail": message}.
 const errText = (body: unknown, fallback: string): string => {
   const d = (body as { detail?: unknown } | null)?.detail;
@@ -46,13 +51,14 @@ const errText = (body: unknown, fallback: string): string => {
 };
 
 export function Chat({
-  user, initialCart, picks, initialEntries, initialConversation,
-}: { user: User; initialCart: Cart; picks: Pick[]; initialEntries: Entry[]; initialConversation: string | null }) {
+  user, initialCart, picks, usual, initialEntries, initialConversation,
+}: { user: User; initialCart: Cart; picks: Pick[]; usual: Usual | null; initialEntries: Entry[]; initialConversation: string | null }) {
   const [entries, setEntries] = useState<Entry[]>(initialEntries);
   const [cart, setCart] = useState(initialCart);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [cartError, setCartError] = useState("");
+  const router = useRouter();
   const conversation = useRef<string | null>(initialConversation);
   const sending = useRef(false); // set synchronously: a double click can't send twice
   const bottom = useRef<HTMLDivElement>(null);
@@ -65,6 +71,7 @@ export function Chat({
     rememberChat(null);
     conversation.current = null;
     setEntries([]);
+    router.refresh(); // an order placed in this chat may have changed "your usual"
   }
 
   useEffect(() => {
@@ -151,6 +158,14 @@ export function Chat({
   }
 
   const stage = stageOf(entries);
+  const suggestions: typeof SUGGESTIONS = usual
+    ? [
+        usual.times_ordered > 1
+          ? ["🔁", `Your usual from ${usual.restaurant_name}`, `My usual from ${usual.restaurant_name}, please`]
+          : ["🔁", `Order again from ${usual.restaurant_name}`, `Same as last time from ${usual.restaurant_name}, please`],
+        ...SUGGESTIONS,
+      ]
+    : SUGGESTIONS;
   const firstName = (user.name || "").split(" ")[0];
 
   return (
@@ -174,7 +189,7 @@ export function Chat({
               and place the order only after you say yes.
             </p>
             <div className="mt-6 grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-              {SUGGESTIONS.map(([emoji, label, prompt]) => (
+              {suggestions.map(([emoji, label, prompt]) => (
                 <button
                   key={label}
                   onClick={() => send({ message: prompt })}
@@ -194,7 +209,7 @@ export function Chat({
               <Pill className="shrink-0 px-4 py-1.5" onClick={newChat} disabled={busy}>New chat</Pill>
             </div>
             <ol aria-live="polite" className="flex-1 space-y-4">
-              {entries.map((e, i) => (
+              {groupSteps(entries, busy).map((e, i) => (
                 <EntryView key={i} entry={e} busy={busy} onConfirm={() => send({ action: "confirm" })} onCancel={() => send({ action: "cancel" })} />
               ))}
               {busy && entries.at(-1)?.kind !== "genie" && (
@@ -305,7 +320,7 @@ function Picks({ picks, busy, onAdd }: { picks: Pick[]; busy: boolean; onAdd: (d
   );
 }
 
-function EntryView({ entry: e, busy, onConfirm, onCancel }: { entry: Entry; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
+function EntryView({ entry: e, busy, onConfirm, onCancel }: { entry: ReturnType<typeof groupSteps>[number]; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
   switch (e.kind) {
     case "user":
       return (
@@ -320,18 +335,21 @@ function EntryView({ entry: e, busy, onConfirm, onCancel }: { entry: Entry; busy
           <p className="rounded-3xl rounded-bl-md border-2 border-ink bg-cream-light px-4 py-2.5 text-sm whitespace-pre-line">{e.text}</p>
         </li>
       );
-    case "tool":
+    case "steps":
       return (
-        <li className="ml-12">
-          <details className="group rounded-2xl border-2 border-dashed border-ink/40 px-3 py-1.5 text-xs">
-            <summary className="cursor-pointer select-none">
-              <span className="font-mono font-bold">{e.name}</span>{" "}
-              {e.ok === undefined ? "…" : e.ok ? "✓" : "✗ refused"}
-            </summary>
-            <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-[11px]">
-              {JSON.stringify(e.args, null, 1)}
-              {e.data !== undefined && `\n→ ${JSON.stringify(e.data, null, 1).slice(0, 1500)}`}
-            </pre>
+        <li className="ml-12 max-w-md">
+          <details open className="rounded-2xl border-2 border-dashed border-ink/40 px-4 py-2 text-xs">
+            <summary className="cursor-pointer font-bold select-none">What Genie did</summary>
+            <ul className="mt-1.5 space-y-1">
+              {e.steps.map((s, i) => (
+                <li key={i} className="flex gap-2">
+                  <span aria-hidden className={`font-bold ${s.ok === false ? "text-[#b3261e]" : "text-grove"}`}>
+                    {s.ok === undefined ? "…" : s.ok ? "✓" : "✗"}
+                  </span>
+                  {s.summary ?? toolName(s.name)}
+                </li>
+              ))}
+            </ul>
           </details>
         </li>
       );
@@ -379,18 +397,7 @@ function EntryView({ entry: e, busy, onConfirm, onCancel }: { entry: Entry; busy
         </li>
       );
     case "order":
-      return (
-        <li className="ml-12 flex max-w-md items-center gap-4 rounded-[var(--radius-card)] border-[3px] border-ink bg-grove p-5 text-cream-light">
-          <Mascot name="celebrate" className="h-24 w-auto" />
-          <div>
-            <p className="font-script text-2xl">Order placed!</p>
-            <p className="text-sm">{e.order.restaurant_name} · ₹{e.order.total} · about {e.order.eta_minutes_remaining} min</p>
-            <Link href={`/orders/${e.order.id}`} className="mt-2 inline-block text-sm font-bold underline underline-offset-2">
-              Track your order →
-            </Link>
-          </div>
-        </li>
-      );
+      return <OrderCard placed={e.order} />;
     case "error":
       return <li role="alert" className="ml-12 text-sm font-bold text-[#b3261e]">{e.text}</li>;
     case "stats":
@@ -401,6 +408,36 @@ function EntryView({ entry: e, busy, onConfirm, onCancel }: { entry: Entry; busy
         </li>
       );
   }
+}
+
+/** The order's card: the server pushes each new status into it. */
+function OrderCard({ placed }: { placed: Order }) {
+  const { order } = useOrder(placed.id);
+  const { status, eta_minutes_remaining: eta } = order ?? placed;
+  const at = ORDER_STEPS.findIndex(([s]) => s === status);
+  const title = status === "CANCELLED" ? "Order cancelled" : status === "DELIVERED" ? "Enjoy your meal!" : status === "PLACED" ? "Order placed!" : ORDER_STEPS[at][1];
+  return (
+    <li className="ml-12 flex max-w-md items-center gap-4 rounded-[var(--radius-card)] border-[3px] border-ink bg-grove p-5 text-cream-light">
+      <Mascot name={status === "CANCELLED" ? "thali" : status === "OUT_FOR_DELIVERY" ? "rider" : "celebrate"} className="h-24 w-auto" />
+      <div className="min-w-0 flex-1">
+        <p role="status" className="font-script text-2xl">{title}</p>
+        <p className="text-sm">
+          {placed.restaurant_name} · ₹{placed.total}
+          {at >= 0 && status !== "DELIVERED" && ` · about ${eta} min`}
+        </p>
+        {at >= 0 && (
+          <div aria-hidden className="mt-3 flex gap-1">
+            {ORDER_STEPS.map(([s], i) => (
+              <span key={s} className={`h-2 flex-1 rounded-full border border-ink ${i <= at ? "bg-mustard" : "bg-cream-light/30"} ${i === at && status !== "DELIVERED" ? "animate-pulse" : ""}`} />
+            ))}
+          </div>
+        )}
+        <Link href={`/orders/${placed.id}`} className="mt-2 inline-block text-sm font-bold underline underline-offset-2">
+          Track your order →
+        </Link>
+      </div>
+    </li>
+  );
 }
 
 function CartPanel({

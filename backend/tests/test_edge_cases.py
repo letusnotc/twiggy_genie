@@ -264,5 +264,7 @@ async def test_restored_chat_keeps_preview_and_order_cards(server: str, engine: 
     kinds = [e["type"] for e in r["events"]]
     assert kinds[0] == "user" and "preview" in kinds and "order" in kinds
     assert kinds.index("preview") < kinds.index("order")
-    assert all("data" not in e for e in r["events"] if e["type"] == "tool_result")  # kept small
+    results = [e for e in r["events"] if e["type"] == "tool_result"]
+    assert all("data" not in e for e in results)  # kept small
+    assert results[0]["summary"].startswith("Added 1 × ")  # the readable trace survives a reload
     assert r["pending"] is None

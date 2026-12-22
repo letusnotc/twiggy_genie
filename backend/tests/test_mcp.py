@@ -16,6 +16,7 @@ TOOLS = {
     "get_profile",
     "search_restaurants",
     "get_menu",
+    "get_usual",
     "add_to_cart",
     "update_cart_item",
     "clear_cart",

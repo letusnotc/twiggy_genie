@@ -14,12 +14,14 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, model_validator
+from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app import db as db_module
 from app.agent import llm as llm_module
 from app.agent.orchestrator import run_turn
 from app.auth import Principal, current_principal
+from app.db import get_db
 from app.models import Conversation
 from app.security import limiter
 from app.services.errors import CommerceError, not_found
@@ -44,8 +46,12 @@ class ChatIn(BaseModel):
 @router.post("/chat")
 @limiter.limit("20/minute")
 async def chat(
-    request: Request, body: ChatIn, p: Principal = Depends(current_principal)
+    request: Request,
+    body: ChatIn,
+    p: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
 ) -> StreamingResponse:
+    db.close()  # auth is done: don't hold a connection for the whole Gemini turn
     # Genie calls the MCP tools with the caller's own token, so it can do exactly what they can.
     bearer = request.headers["authorization"].partition(" ")[2].strip()
     # Resolve now: the stream runs after this handler returns.
