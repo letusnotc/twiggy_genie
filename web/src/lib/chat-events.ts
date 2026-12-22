@@ -1,5 +1,6 @@
 /* Chat events (as streamed by /api/chat and saved with a conversation) to chat entries. */
 import type { CartLine } from "./backend.ts";
+import type { OrderStatus } from "./use-order.ts";
 
 /** Cookie with the open chat's id, so the server can draw it straight away after a reload. */
 export const CONV_COOKIE = "tg_conversation";
@@ -19,13 +20,14 @@ export type Preview = {
   deliver_to: string;
   requires_high_value_ack: boolean;
 };
-export type Order = { id: string; restaurant_name: string; total: number; eta_minutes_remaining: number; status: string };
+export type Order = { id: string; restaurant_name: string; total: number; eta_minutes_remaining: number; status: OrderStatus };
 export type Stats = { tool_calls: number; cost_inr: number; latency_ms: number; input_tokens: number; output_tokens: number };
 
+export type ToolStep = { kind: "tool"; name: string; ok?: boolean; summary?: string };
 export type Entry =
   | { kind: "user"; text: string }
   | { kind: "genie"; text: string; streaming?: boolean }
-  | { kind: "tool"; name: string; args: unknown; ok?: boolean; data?: unknown }
+  | ToolStep
   | { kind: "preview"; preview: Preview; settled: boolean }
   | { kind: "ask_confirm"; question: string; settled: boolean }
   | { kind: "order"; order: Order }
@@ -53,10 +55,10 @@ export function reduce(e: Entry[], event: string, d: any): Entry[] {
     case "text":
       return [...e, { kind: "genie", text: d.text }];
     case "tool_call":
-      return [...e, { kind: "tool", name: d.name, args: d.args }];
+      return [...e, { kind: "tool", name: d.name }];
     case "tool_result": {
       const i = e.findLastIndex((x) => x.kind === "tool" && x.name === d.name && x.ok === undefined);
-      return i < 0 ? e : e.map((x, j) => (j === i ? { ...x, ok: d.ok, data: d.data } : x));
+      return i < 0 ? e : e.map((x, j) => (j === i ? { ...x, ok: d.ok, summary: d.summary } : x));
     }
     case "confirm_action":
       return [...settlePreviews(e), { kind: "ask_confirm", question: d.question, settled: false }];
@@ -71,6 +73,20 @@ export function reduce(e: Entry[], event: string, d: any): Entry[] {
     default:
       return e;
   }
+}
+
+/** For drawing: tool calls in a row become one list of steps. A call that never ran (it became
+    a question to the user, which the chat already shows) is left out, unless it is running now. */
+export function groupSteps(entries: Entry[], busy: boolean): (Exclude<Entry, ToolStep> | { kind: "steps"; steps: ToolStep[] })[] {
+  const out: ReturnType<typeof groupSteps> = [];
+  entries.forEach((e, i) => {
+    if (e.kind !== "tool") return void out.push(e);
+    if (e.name === "ask_user" || (e.ok === undefined && !(busy && i === entries.length - 1))) return;
+    const last = out.at(-1);
+    if (last?.kind === "steps") last.steps.push(e);
+    else out.push({ kind: "steps", steps: [e] });
+  });
+  return out;
 }
 
 export type Saved = { messages: { role: "user" | "genie"; text: string }[]; events: ({ type: string } & Record<string, unknown>)[]; pending: "order" | "action" | null };

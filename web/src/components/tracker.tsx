@@ -1,76 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
+import { use, useState } from "react";
 
 import { CheckerBand, Mascot, Pill } from "@/components/ds";
-import type { CartLine } from "@/lib/backend";
-
-type Status = "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
-type Order = {
-  id: string;
-  status: Status;
-  restaurant_name: string;
-  items: CartLine[];
-  total: number;
-  deliver_to: string;
-  placed_at: string;
-  eta_minutes_remaining: number;
-  cancellable: boolean;
-  timeline: { status: Status; at: string }[];
-};
-
-const STEPS: [Status, string][] = [
-  ["PLACED", "Order placed"],
-  ["ACCEPTED", "Restaurant accepted"],
-  ["PREPARING", "Being prepared"],
-  ["OUT_FOR_DELIVERY", "On the way"],
-  ["DELIVERED", "Delivered"],
-];
-const POLL_MS = 5000; // shortcut: polling; switch to SSE for G3 live tracking
+import { ORDER_STEPS, isOver, useOrder } from "@/lib/use-order";
 
 export function Tracker({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const [order, setOrder] = useState<Order | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { order, setOrder, error, setError } = useOrder(id);
   const [cancelling, setCancelling] = useState(false);
-
-  const [version, setVersion] = useState(0); // bump to refetch now (after cancelling)
-
-  useEffect(() => {
-    let live = true;
-    const stop = () => clearInterval(t);
-    const tick = () =>
-      fetch(`/api/orders/${id}`).then(async (res) => {
-        if (!live) return;
-        if (res.ok) {
-          const o: Order = await res.json();
-          setOrder(o);
-          setError(null);
-          if (o.status === "DELIVERED" || o.status === "CANCELLED") stop();
-        } else if (res.status === 404) {
-          setError("We couldn't find that order.");
-          stop();
-        } else setError("Couldn't load the order. Retrying…");
-      });
-    const first = setTimeout(tick, 0);
-    const t = setInterval(tick, POLL_MS);
-    return () => {
-      live = false;
-      clearTimeout(first);
-      clearInterval(t);
-    };
-  }, [id, version]);
 
   async function cancel() {
     setCancelling(true);
     const res = await fetch(`/api/orders/${id}/cancel`, { method: "POST" });
-    if (!res.ok) setError((await res.json().catch(() => null))?.detail ?? "Couldn't cancel the order.");
-    setVersion((v) => v + 1);
+    const body = await res.json().catch(() => null);
+    if (res.ok) setOrder(body);
+    else setError(body?.detail ?? "Couldn't cancel the order.");
     setCancelling(false);
   }
 
-  const done = order && (order.status === "DELIVERED" || order.status === "CANCELLED");
+  const done = order && isOver(order.status);
   const reached = new Set(order?.timeline.map((t) => t.status));
 
   return (
@@ -94,7 +44,7 @@ export function Tracker({ params }: { params: Promise<{ id: string }> }) {
 
             {order.status !== "CANCELLED" && (
               <ol aria-label="Order progress" className="mt-8 space-y-3">
-                {STEPS.map(([s, label]) => {
+                {ORDER_STEPS.map(([s, label]) => {
                   const at = order.timeline.find((t) => t.status === s)?.at;
                   const current = order.status === s;
                   return (

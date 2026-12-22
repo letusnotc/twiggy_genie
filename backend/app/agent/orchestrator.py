@@ -28,7 +28,14 @@ from starlette.concurrency import run_in_threadpool
 from app.agent.gate import is_no, is_yes
 from app.agent.llm import LLM
 from app.agent.prompts import PROMPT_VERSION, SYSTEM_PROMPT
-from app.agent.tools import HIDDEN_FROM_MODEL, TwiggyTools, connect, strip_untrusted
+from app.agent.tools import (
+    HIDDEN_FROM_MODEL,
+    ToolResult,
+    TwiggyTools,
+    connect,
+    strip_untrusted,
+)
+from app.agent.trace import describe
 from app.config import get_settings
 from app.models import Conversation
 from app.schemas import Allergen, normalize_allergens
@@ -39,7 +46,7 @@ log = logging.getLogger("twiggy.genie")
 Event = dict[str, Any]
 Action = Literal["confirm", "cancel"]
 CART_TOOLS = {"add_to_cart", "update_cart_item", "clear_cart", "view_cart"}
-STICKY_TOOLS = {"search_restaurants", "get_menu", "add_to_cart", "preview_order"}
+STICKY_TOOLS = {"search_restaurants", "get_menu", "get_usual", "add_to_cart", "preview_order"}
 KNOWN_ALLERGENS = set(get_args(Allergen))
 MAX_HISTORY = 60  # Content entries kept per conversation
 MAX_TRANSCRIPT = 200  # chat events kept for redrawing the chat after a reload
@@ -75,7 +82,7 @@ class Turn:
         elif kind == "tool_call":
             self.transcript.append({"type": kind, "name": e["name"], "args": e["args"]})
         elif kind == "tool_result":  # results can be large (search): keep only the outcome
-            self.transcript.append({"type": kind, "name": e["name"], "ok": e["ok"]})
+            self.transcript.append({k: e[k] for k in ("type", "name", "ok", "summary")})
         return e
 
     def stats(self) -> dict[str, Any]:
@@ -204,6 +211,11 @@ async def run_turn(
     yield {"type": "done", "stats": stats}
 
 
+def _result_event(name: str, args: dict[str, Any], r: ToolResult) -> Event:
+    summary = describe(name, args, r.ok, r.data)
+    return {"type": "tool_result", "name": name, "ok": r.ok, "summary": summary, "data": r.data}
+
+
 def _user_text(text: str) -> types.Content:
     return types.Content(role="user", parts=[types.Part(text=text)])
 
@@ -261,7 +273,7 @@ async def _run_confirmed_action(
     t.tool_calls.append(name)
     yield {"type": "tool_call", "name": name, "args": args}
     r = await tools.call(name, args)
-    yield {"type": "tool_result", "name": name, "ok": r.ok, "data": r.data}
+    yield _result_event(name, args, r)
     if not r.ok:
         yield t.say(f"That didn't work ({r.data['error']}).")
         return
@@ -396,7 +408,7 @@ async def _agent_loop(t: Turn, tools: TwiggyTools, llm: LLM) -> AsyncIterator[Ev
                 result = {"status": "held: the app asked the user to confirm"}
             elif done is not None:  # ran (or failed) while checking whether to ask
                 t.tool_calls.append(name)
-                yield {"type": "tool_result", "name": name, "ok": done.ok, "data": done.data}
+                yield _result_event(name, args, done)
                 if done.ok and name in CART_TOOLS:
                     yield {"type": "cart", "cart": done.data}
                 result = strip_untrusted(done.data) if done.ok else done.data
@@ -410,7 +422,7 @@ async def _agent_loop(t: Turn, tools: TwiggyTools, llm: LLM) -> AsyncIterator[Ev
             else:
                 t.tool_calls.append(name)
                 r = await tools.call(name, args)
-                yield {"type": "tool_result", "name": name, "ok": r.ok, "data": r.data}
+                yield _result_event(name, args, r)
                 if r.ok and name in CART_TOOLS:
                     yield {"type": "cart", "cart": r.data}
                 if r.ok and name == "preview_order":

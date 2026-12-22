@@ -7,6 +7,7 @@ that is in the basket now.
 
 import secrets
 import uuid
+from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
@@ -20,6 +21,8 @@ from app.commerce_schemas import (
     PlaceOrderIn,
     PreviewOut,
     TimelineEntry,
+    UsualItem,
+    UsualOut,
 )
 from app.config import get_settings
 from app.models import CartItem, Dish, Order, OrderPreview, Restaurant, User
@@ -235,6 +238,68 @@ def track(db: Session, user: User, order_id: str) -> OrderOut:
 def list_orders(db: Session, user: User, limit: int = 10) -> list[OrderOut]:
     q = select(Order).where(Order.user_id == user.id).order_by(Order.placed_at.desc()).limit(limit)
     return [_out(db, o) for o in db.scalars(q)]
+
+
+def usual(db: Session, user: User, avoid_allergens: Sequence[str] = ()) -> UsualOut:
+    """What this user orders most, checked against today's menu, prices and profile."""
+    q = (
+        select(Order)
+        .join(Restaurant, Restaurant.id == Order.restaurant_id)
+        .where(
+            Order.user_id == user.id,
+            Order.cancelled_at.is_(None),
+            Restaurant.city == user.city,  # only places that deliver to them now
+        )
+        .order_by(Order.placed_at.desc())
+        .limit(50)
+    )
+    past = list(db.scalars(q))
+    if not past:
+        raise CommerceError("not_found", f"No past orders in {user.city} yet", 404)
+    # most_common keeps first-seen order on ties, so the most recent restaurant wins
+    rest_id, times = Counter(o.restaurant_id for o in past).most_common(1)[0]
+    rest = db.get(Restaurant, rest_id)
+    assert rest is not None  # noqa: S101 - FK guarantees it
+    baskets = [{i["dish_id"]: i for i in o.items} for o in past if o.restaurant_id == rest_id]
+    counts = Counter(dish_id for b in baskets for dish_id in b)
+    # dishes in more than half of those orders; if there's no such habit, the last order
+    ids = [d for d, n in counts.items() if n * 2 > times] or list(baskets[0])
+
+    avoid = avoided(user, avoid_allergens)
+    items = []
+    for dish_id in ids:
+        last = next(b[dish_id] for b in baskets if dish_id in b)
+        dish = db.get(Dish, dish_id)
+        reasons = dish_violations(user.diet, avoid, dish) if dish else ["no longer on the menu"]
+        items.append(
+            UsualItem(
+                dish_id=dish_id,
+                name=dish.name if dish else last["name"],
+                quantity=last["quantity"],
+                price=dish.price if dish else last["unit_price"],
+                available=not reasons,
+                reason="; ".join(reasons) or None,
+            )
+        )
+    ready = [i for i in items if i.available]
+    return UsualOut(
+        restaurant_id=rest.id,
+        restaurant_name=rest.name,
+        times_ordered=times,
+        items=items,
+        total=sum(i.price * i.quantity for i in ready),
+        can_reorder=accepts_orders(rest) and bool(ready),
+    )
+
+
+def watch(db: Session, user: User, order_id: str) -> tuple[OrderOut, float | None]:
+    """The order, and the seconds until its next status (None: delivered or cancelled)."""
+    o = _own_order(db, user, order_id)
+    out = _out(db, o)
+    if out.status in ("DELIVERED", "CANCELLED"):
+        return out, None
+    minutes = _milestones(o)[len(out.timeline)][1] / get_settings().sim_speed
+    return out, max(0.0, (o.placed_at + timedelta(minutes=minutes) - _now()).total_seconds())
 
 
 def cancel(db: Session, user: User, order_id: str) -> OrderOut:

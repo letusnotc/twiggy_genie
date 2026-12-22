@@ -96,6 +96,7 @@ token); without one the server answers `401` before any MCP processing. Requests
 | `get_profile` | diet, allergens, city, budget, address |
 | `search_restaurants` | open restaurants in the user's city with up to 3 matching dishes each (+ ETA) |
 | `get_menu` | a restaurant's dishes that fit the profile |
+| `get_usual` | most-ordered restaurant and dishes from past orders, checked against today's menu and profile |
 | `add_to_cart` | add a dish; refuses unsafe dishes and closed restaurants |
 | `update_cart_item` | set a quantity ("make it two"); 0 removes ("swap the paneer") |
 | `clear_cart`, `view_cart` | |
@@ -154,6 +155,10 @@ Body: `{conversation_id?, message}` or `{conversation_id, action: "confirm" | "c
   results reach the model, and the server-side guardrails still apply whatever the model does.
 - **Limits**: at most `AGENT_MAX_STEPS` (8) model calls per message; 20 chat requests per
   minute per token; messages up to 2,000 characters; conversations keep the last 60 turns.
+- **Readable trace**: every `tool_result` carries a one-line `summary` ("Searched for paneer,
+  under ₹300 → 4 restaurants"), shown as "What Genie did" and saved with the chat.
+- **Preference memory**: "my usual" calls `get_usual`, which works from past orders (cancelled
+  ones don't count). Reordering still goes through the cart checks, a preview and a yes.
 - History is stored server-side (`conversations` table), so a client can't forge a "yes".
 
 Tests drive the orchestrator with a scripted fake model, so the rules above are verified
@@ -173,6 +178,8 @@ All endpoints take `Authorization: Bearer <token>` (session, MCP or eval token).
 | POST | `/api/orders/preview` | returns a `confirmation_id` (10 min, single use) |
 | POST | `/api/orders` | place `{confirmation_id, acknowledge_high_value?}` |
 | GET | `/api/orders`, `/api/orders/{id}` | list / track |
+| GET | `/api/orders/{id}/events` | live tracking (Server-Sent Events): `order` on every change until delivered or cancelled |
+| GET | `/api/orders/usual` | the usual, as in `get_usual` |
 | POST | `/api/orders/{id}/cancel` | cancel (only while PLACED or ACCEPTED) |
 
 Refusals come back as `{"error": "<code>", "detail": "..."}` with stable codes:

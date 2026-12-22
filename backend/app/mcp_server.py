@@ -28,6 +28,7 @@ from app.commerce_schemas import (
     SearchIn,
     SearchOut,
     SetQuantityIn,
+    UsualOut,
 )
 from app.models import User
 from app.schemas import Allergens, UserOut
@@ -60,7 +61,7 @@ DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorl
 
 def build_mcp(session_factory: Callable[[], SessionFactory]) -> MCPServer:
     """`session_factory` is looked up per call, so tests can swap the database."""
-    mcp = MCPServer("Twiggy", instructions=INSTRUCTIONS, version="0.4.0")
+    mcp = MCPServer("Twiggy", instructions=INSTRUCTIONS, version="0.5.0")
 
     def run(ctx: Context, fn: Callable[[Session, User], T]) -> T:
         raw = (ctx.headers or {}).get("authorization", "").partition(" ")[2].strip()
@@ -127,6 +128,20 @@ def build_mcp(session_factory: Callable[[], SessionFactory]) -> MCPServer:
             ctx,
             lambda db, u: catalog.menu(db, u, restaurant_id, max_eta_minutes, avoid_allergens),
         )
+
+    @mcp.tool(annotations=READ)
+    def get_usual(
+        ctx: Context,
+        avoid_allergens: Annotated[
+            Allergens, Field(description="Extra allergens the user mentioned")
+        ] = [],  # noqa: B006 - pydantic copies defaults
+    ) -> UsualOut:
+        """The user's usual: the restaurant and dishes they order most, from past orders.
+
+        Checked against today's menu, prices and their profile; add the available items to
+        the cart to reorder.
+        """
+        return run(ctx, lambda db, u: orders.usual(db, u, avoid_allergens))
 
     @mcp.tool(annotations=WRITE)
     def add_to_cart(

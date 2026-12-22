@@ -1,8 +1,15 @@
 """REST face of the commerce services. The MCP tools call the same services."""
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
+import asyncio
+import time
+from collections.abc import AsyncIterator
 
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from app import db as db_module
 from app.auth import Principal, current_principal
 from app.commerce_schemas import (
     AddToCartIn,
@@ -15,11 +22,15 @@ from app.commerce_schemas import (
     SearchIn,
     SearchOut,
     SetQuantityIn,
+    UsualOut,
 )
 from app.db import get_db
 from app.services import cart, catalog, orders
 
 router = APIRouter(prefix="/api", tags=["commerce"])
+
+WATCH_RECHECK_S = 15.0  # also re-read this often, to notice a cancellation made elsewhere
+WATCH_MAX_S = 300.0  # then close; EventSource reconnects, which checks the token again
 
 
 @router.get("/restaurants")
@@ -89,11 +100,51 @@ def list_orders(
     return orders.list_orders(db, p.user)
 
 
+@router.get("/orders/usual")
+def get_usual(p: Principal = Depends(current_principal), db: Session = Depends(get_db)) -> UsualOut:
+    return orders.usual(db, p.user)
+
+
 @router.get("/orders/{order_id}")
 def track_order(
     order_id: str, p: Principal = Depends(current_principal), db: Session = Depends(get_db)
 ) -> OrderOut:
     return orders.track(db, p.user, order_id)
+
+
+@router.get("/orders/{order_id}/events")
+def order_events(
+    order_id: str, p: Principal = Depends(current_principal), db: Session = Depends(get_db)
+) -> StreamingResponse:
+    """Server-Sent Events: `order` now and on every change, until delivered or cancelled."""
+    orders.track(db, p.user, order_id)  # a wrong id gets a real 404 before streaming starts
+    db.close()  # give the connection back: this request stays open for minutes
+    sessions = db_module.get_sessionmaker()
+
+    def read() -> tuple[OrderOut, float | None]:
+        with sessions() as s:
+            return orders.watch(s, p.user, order_id)
+
+    async def events() -> AsyncIterator[str]:
+        sent: tuple[str, int] | None = None
+        closes_at = time.monotonic() + WATCH_MAX_S
+        while time.monotonic() < closes_at:
+            order, wait = await run_in_threadpool(read)
+            now = (order.status, order.eta_minutes_remaining)
+            # the comment line keeps idle proxies from closing the connection
+            yield (
+                f"event: order\ndata: {order.model_dump_json()}\n\n" if now != sent else ": ok\n\n"
+            )
+            sent = now
+            if wait is None:
+                return
+            await asyncio.sleep(min(wait + 0.05, WATCH_RECHECK_S))
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/orders/{order_id}/cancel")

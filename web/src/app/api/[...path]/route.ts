@@ -11,6 +11,7 @@ const ALLOWED: [method: string, path: RegExp][] = [
   ["PUT", /^cart\/items$/],
   ["GET", /^me$/],
   ["GET", /^orders\/[0-9a-f-]{36}$/],
+  ["GET", /^orders\/[0-9a-f-]{36}\/events$/],
   ["POST", /^orders\/[0-9a-f-]{36}\/cancel$/],
 ];
 const MAX_BODY = 8 * 1024;
@@ -34,7 +35,7 @@ async function handle(req: NextRequest, { params }: { params: Promise<{ path: st
   if (body && body.length > MAX_BODY) return NextResponse.json({ detail: "request too large" }, { status: 413 });
 
   const res = await backend(`/api/${path}`, { method: req.method, body, token, signal: req.signal });
-  // Stream the body straight through (chat is Server-Sent Events).
+  // Stream the body straight through (chat and order tracking are Server-Sent Events).
   return new Response(res.body, {
     status: res.status,
     headers: {

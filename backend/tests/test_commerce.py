@@ -1,14 +1,18 @@
 """End-to-end commerce rules over the REST API (same services the MCP tools use)."""
 
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
-from app.models import Dish, Order, OrderPreview, Restaurant
+from app.config import get_settings
+from app.models import Dish, Order, OrderPreview, Restaurant, User
 from tests.conftest import signup_payload
 
 H = dict[str, str]
@@ -278,6 +282,97 @@ def test_cancel_early_order(client: TestClient, engine: Engine) -> None:
     assert c["status"] == "CANCELLED" and c["cancellable"] is False
     _age(engine, o["id"], 600)  # stays cancelled, never "delivered"
     assert client.get(f"/api/orders/{o['id']}", headers=h).json()["status"] == "CANCELLED"
+
+
+def _stream(client: TestClient, h: H, order_id: object) -> list[dict[str, Any]]:
+    r = client.get(f"/api/orders/{order_id}/events", headers=h)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+    return [json.loads(x[6:]) for x in r.text.splitlines() if x.startswith("data: ")]
+
+
+def test_live_tracking_pushes_every_status_then_closes(
+    client: TestClient, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = user(client)
+    o = _place(client, h, engine)
+    monkeypatch.setattr(get_settings(), "sim_speed", 600)  # a whole order in a few seconds
+    seen = [e["status"] for e in _stream(client, h, o["id"])]
+    assert seen[-1] == "DELIVERED" and "OUT_FOR_DELIVERY" in seen
+    order = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
+    assert seen == sorted(seen, key=order.index)
+
+
+def test_live_tracking_ends_when_cancelled_and_is_private(
+    client: TestClient, engine: Engine
+) -> None:
+    h = user(client)
+    o = _place(client, h, engine)
+    r = client.get(f"/api/orders/{o['id']}/events", headers=user(client))
+    assert r.status_code == 404
+    assert client.get(f"/api/orders/{o['id']}/events").status_code == 401
+    client.post(f"/api/orders/{o['id']}/cancel", headers=h)
+    assert [e["status"] for e in _stream(client, h, o["id"])] == ["CANCELLED"]
+
+
+def test_streams_do_not_hold_database_connections(
+    client: TestClient, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = user(client)
+    o = _place(client, h, engine)
+    in_use: list[int] = []
+
+    async def nap(_: float) -> None:
+        in_use.append(engine.pool.checkedout())  # type: ignore[attr-defined]
+        _age(engine, o["id"], 600)
+
+    monkeypatch.setattr("app.api.commerce.asyncio", SimpleNamespace(sleep=nap))
+    _stream(client, h, o["id"])
+    assert in_use == [0]
+
+
+# ---- the usual -------------------------------------------------------------------------------
+
+
+def _order(client: TestClient, h: H, *dish_ids: str) -> dict[str, Any]:
+    for d in dish_ids:
+        assert add(client, h, d).status_code in (200, 201)
+    p = client.post("/api/orders/preview", headers=h).json()
+    body = {"confirmation_id": p["confirmation_id"], "acknowledge_high_value": True}
+    r = client.post("/api/orders", json=body, headers=h)
+    assert r.status_code == 201, r.text
+    return r.json()  # type: ignore[no-any-return]
+
+
+def test_usual_is_the_most_ordered_place_and_dishes(client: TestClient, engine: Engine) -> None:
+    h = user(client, diet="nonveg", allergens=[])
+    assert client.get("/api/orders/usual", headers=h).status_code == 404  # nothing ordered yet
+    ds = dishes(engine)
+    a, b = [d for d in ds if d.restaurant_id == ds[0].restaurant_id][:2]
+    other = next(d for d in ds if d.restaurant_id != a.restaurant_id)
+    _order(client, h, a.id)
+    _order(client, h, a.id, b.id)
+    _order(client, h, other.id)
+    cancelled = [_order(client, h, other.id) for _ in range(2)]
+    for o in cancelled:
+        client.post(f"/api/orders/{o['id']}/cancel", headers=h)
+    u = client.get("/api/orders/usual", headers=h).json()
+    assert (u["restaurant_id"], u["times_ordered"], u["can_reorder"]) == (a.restaurant_id, 2, True)
+    assert [i["dish_id"] for i in u["items"]] == [a.id]  # b was in only one of the two
+    assert u["total"] == a.price
+    assert client.get("/api/orders/usual", headers=user(client)).status_code == 404
+
+
+def test_usual_flags_dishes_that_no_longer_fit(client: TestClient, engine: Engine) -> None:
+    h = user(client, diet="nonveg", allergens=[])
+    d = pick(engine, lambda d: d.veg_type == "nonveg")
+    _order(client, h, d.id)
+    me = client.get("/api/me", headers=h).json()["id"]
+    with Session(engine) as db:
+        db.execute(update(User).where(User.id == me).values(diet="veg"))
+        db.commit()
+    u = client.get("/api/orders/usual", headers=h).json()
+    assert u["items"][0]["available"] is False and "veg diet" in u["items"][0]["reason"]
+    assert u["can_reorder"] is False and u["total"] == 0
 
 
 def test_orders_are_private(client: TestClient, engine: Engine) -> None:
