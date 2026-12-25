@@ -159,6 +159,15 @@ Body: `{conversation_id?, message}` or `{conversation_id, action: "confirm" | "c
   under ₹300 → 4 restaurants"), shown as "What Genie did" and saved with the chat.
 - **Preference memory**: "my usual" calls `get_usual`, which works from past orders (cancelled
   ones don't count). Reordering still goes through the cart checks, a preview and a yes.
+- **Hinglish**: Genie answers in the language of the latest message. The app's own sentences
+  (confirmations, refusals) switch too, and "haan" / "nahi" count as yes and no.
+- **Time of day**: the browser sends its time zone; Genie and the chat page's picks suggest
+  breakfast, lunch, snacks, dinner or late-night food for the user's local hour (default: India).
+- **Analysis page**: the numbers come from database queries over the user's own orders. One Gemini
+  call then writes a few cards from those totals: no name, address or email is sent, and it can
+  only recommend a dish the code already checked. Calories and protein are
+  Gemini's estimates per typical serving, asked for once and saved in
+  [`nutrition.json`](backend/app/services/nutrition.json) (the dataset has none). The result is reused until the next order.
 - History is stored server-side (`conversations` table), so a client can't forge a "yes".
 
 Tests drive the orchestrator with a scripted fake model, so the rules above are verified
@@ -179,6 +188,9 @@ All endpoints take `Authorization: Bearer <token>` (session, MCP or eval token).
 | POST | `/api/orders` | place `{confirmation_id, acknowledge_high_value?}` |
 | GET | `/api/orders`, `/api/orders/{id}` | list / track |
 | GET | `/api/orders/{id}/events` | live tracking (Server-Sent Events): `order` on every change until delivered or cancelled |
+| GET | `/api/suggestions` | dishes for the time of day (`time_zone`, e.g. `Asia/Kolkata`) |
+| GET | `/api/insights` | order statistics for the analysis page (`time_zone`) |
+| POST | `/api/insights/story` | Genie's cards about them (5 per minute) |
 | GET | `/api/orders/usual` | the usual, as in `get_usual` |
 | POST | `/api/orders/{id}/cancel` | cancel (only while PLACED or ACCEPTED) |
 

@@ -25,7 +25,7 @@ from google.genai import types
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.agent.gate import is_no, is_yes
+from app.agent.gate import is_hinglish, is_no, is_question, is_yes
 from app.agent.llm import LLM
 from app.agent.prompts import PROMPT_VERSION, SYSTEM_PROMPT
 from app.agent.tools import (
@@ -40,6 +40,7 @@ from app.config import get_settings
 from app.models import Conversation
 from app.schemas import Allergen, normalize_allergens
 from app.services.errors import not_found
+from app.services.meals import local_now, meal_at
 
 log = logging.getLogger("twiggy.genie")
 
@@ -67,6 +68,10 @@ class Turn:
     output_tokens: int = 0
     clarified: bool = False
     started: float = field(default_factory=time.monotonic)
+
+    def tr(self, english: str, hinglish: str) -> str:
+        """The app's own sentences, in the language the user writes in."""
+        return hinglish if self.constraints.get("hinglish") else english
 
     def say(self, text: str) -> Event:
         self.history.append(types.Content(role="model", parts=[types.Part(text=text)]))
@@ -161,12 +166,15 @@ async def run_turn(
     conversation_id: uuid.UUID | None,
     message: str | None,
     action: Action | None = None,
+    time_zone: str | None = None,
 ) -> AsyncIterator[Event]:
     """Stream events for one user message (or a confirm/cancel button press)."""
     t = await run_in_threadpool(_load, sessions, user_id, conversation_id)
     yield {"type": "conversation", "id": str(t.conversation_id)}
     if message:
         t.transcript.append({"type": "user", "text": message})
+        if (hinglish := is_hinglish(message)) is not None:
+            t.constraints["hinglish"] = hinglish
     try:
         async with connect(get_settings().mcp_url, bearer) as tools:
             if t.pending and (action == "confirm" or (message and is_yes(message))):
@@ -179,18 +187,32 @@ async def run_turn(
                 t.pending = None
                 yield t.show(
                     t.say(
-                        "Okay, I won't place it. Want to change anything?"
+                        t.tr(
+                            "Okay, I won't place it. Want to change anything?",
+                            "Theek hai, order place nahi hoga. Kuch change karna hai?",
+                        )
                         if kind == "order"
-                        else "Okay, I won't do that."
+                        else t.tr("Okay, I won't do that.", "Theek hai, rehne dete hain.")
                     )
                 )
             elif message:
+                previewed = t.pending is not None and t.pending.get("kind", "order") == "order"
                 t.pending = None  # anything else moves on from the preview
                 t.history.append(_user_text(message))
-                async for e in _agent_loop(t, tools, llm):
+                async for e in _agent_loop(t, tools, llm, time_zone):
                     yield t.show(e)
+                if previewed and is_question(message) and _only_answered(t):
+                    async for e in _preview_again(t, tools):
+                        yield t.show(e)
             else:
-                yield t.show(t.say("There's nothing waiting for your confirmation."))
+                yield t.show(
+                    t.say(
+                        t.tr(
+                            "There's nothing waiting for your confirmation.",
+                            "Abhi confirm karne ke liye kuch nahi hai.",
+                        )
+                    )
+                )
     except Exception:
         # Don't persist a half-finished turn (it could leave a tool call without a response).
         log.exception("genie turn failed conv=%s", t.conversation_id)
@@ -209,6 +231,34 @@ async def run_turn(
         stats["latency_ms"],
     )
     yield {"type": "done", "stats": stats}
+
+
+def _only_answered(t: Turn) -> bool:
+    """The model changed nothing and asked nothing back, so a following "yes" can only mean the
+    order. If it asked something ("want me to swap it?"), that yes must go to the model."""
+    reply = " ".join(p.text or "" for p in t.history[-1].parts or [] if not p.thought)
+    return not t.pending and "?" not in reply and set(t.tool_calls) <= {"get_menu", "get_profile"}
+
+
+async def _preview_again(t: Turn, tools: TwiggyTools) -> AsyncIterator[Event]:
+    args = _apply_constraints(t, "preview_order", {})
+    yield {"type": "tool_call", "name": "preview_order", "args": args}
+    t.tool_calls.append("preview_order")
+    r = await tools.call("preview_order", args)
+    yield _result_event("preview_order", args, r)
+    if r.ok:
+        t.pending = _pending_order(r.data)
+        yield {"type": "preview", "preview": r.data}
+        yield t.say(_preview_text(t, r.data))
+
+
+def _pending_order(preview: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "kind": "order",
+        "confirmation_id": preview["confirmation_id"],
+        "total": preview["total"],
+        "requires_ack": preview["requires_high_value_ack"],
+    }
 
 
 def _result_event(name: str, args: dict[str, Any], r: ToolResult) -> Event:
@@ -234,8 +284,12 @@ async def _confirm(t: Turn, tools: TwiggyTools) -> AsyncIterator[Event]:
     if p["requires_ack"] and not p.get("ack_asked"):
         p["ack_asked"] = True
         yield t.say(
-            f"Just to be sure: the total is ₹{p['total']}, which is above ₹2,000, your budget "
-            "or the limit you gave. Reply yes again to place it."
+            t.tr(
+                f"Just to be sure: the total is ₹{p['total']}, which is above ₹2,000, your budget "
+                "or the limit you gave. Reply yes again to place it.",
+                f"Ek baar pakka kar lein: total ₹{p['total']} hai, jo ₹2,000, aapke budget ya "
+                "aapki limit se zyada hai. Order karne ke liye phir se haan bolein.",
+            )
         )
         return
     # Save "no longer pending" before ordering, so a dropped connection or a second click
@@ -252,16 +306,28 @@ async def _confirm(t: Turn, tools: TwiggyTools) -> AsyncIterator[Event]:
         latest = await tools.call("track_order", {})
         if latest.ok:
             yield {"type": "order", "order": latest.data}
-            yield t.say(f"That order is already placed. Order id: {latest.data['id']}.")
+            yield t.say(
+                t.tr("That order is already placed.", "Yeh order pehle hi place ho chuka hai.")
+                + f" Order id: {latest.data['id']}."
+            )
             return
     if not r.ok:
-        yield t.say(f"I couldn't place it ({r.data['error']}). Want me to check the cart again?")
+        yield t.say(
+            t.tr(
+                f"I couldn't place it ({r.data['error']}). Want me to check the cart again?",
+                f"Order place nahi ho paya ({r.data['error']}). Cart dobara check karun?",
+            )
+        )
         return
     o = r.data
     yield {"type": "order", "order": o}
     yield t.say(
-        f"Order placed with {o['restaurant_name']}! Total ₹{o['total']}, arriving in about "
-        f"{o['eta_minutes_remaining']} minutes. Order id: {o['id']}."
+        t.tr(
+            f"Order placed with {o['restaurant_name']}! Total ₹{o['total']}, arriving in about "
+            f"{o['eta_minutes_remaining']} minutes. Order id: {o['id']}.",
+            f"{o['restaurant_name']} se order ho gaya! Total ₹{o['total']}, lagbhag "
+            f"{o['eta_minutes_remaining']} minute mein pahunchega. Order id: {o['id']}.",
+        )
     )
 
 
@@ -275,18 +341,27 @@ async def _run_confirmed_action(
     r = await tools.call(name, args)
     yield _result_event(name, args, r)
     if not r.ok:
-        yield t.say(f"That didn't work ({r.data['error']}).")
+        yield t.say(t.tr("That didn't work", "Yeh nahi ho paya") + f" ({r.data['error']}).")
         return
     if name == "cancel_order":
-        yield t.say(f"Done: your order from {r.data['restaurant_name']} is cancelled.")
+        yield t.say(
+            t.tr(
+                f"Done: your order from {r.data['restaurant_name']} is cancelled.",
+                f"Ho gaya: {r.data['restaurant_name']} wala order cancel ho gaya.",
+            )
+        )
         return
     yield {"type": "cart", "cart": r.data}
     if not r.data["items"]:
-        yield t.say("Done: your cart is empty now.")
+        yield t.say(t.tr("Done: your cart is empty now.", "Ho gaya: aapka cart ab khaali hai."))
     else:
         yield t.say(
-            f"Done: your cart now has {r.data['item_count']} item(s) from "
-            f"{r.data['restaurant_name']}, ₹{r.data['total']}. Want me to show the order?"
+            t.tr(
+                f"Done: your cart now has {r.data['item_count']} item(s) from "
+                f"{r.data['restaurant_name']}, ₹{r.data['total']}. Want me to show the order?",
+                f"Ho gaya: cart mein ab {r.data['restaurant_name']} ke {r.data['item_count']} "
+                f"item hain, ₹{r.data['total']}. Order dikhaun?",
+            )
         )
 
 
@@ -319,7 +394,7 @@ def _apply_constraints(t: Turn, name: str, args: dict[str, Any]) -> dict[str, An
 
 
 async def _needs_confirmation(
-    tools: TwiggyTools, name: str, args: dict[str, Any]
+    t: Turn, tools: TwiggyTools, name: str, args: dict[str, Any]
 ) -> tuple[str | None, Any]:
     """For a destructive call: (question to ask the user, None) to hold it until they say yes,
     or (None, result) when it already ran or had nothing to destroy."""
@@ -327,13 +402,18 @@ async def _needs_confirmation(
         o = await tools.call("track_order", {"order_id": str(args.get("order_id", ""))})
         if not o.ok:
             return None, o
-        return f"Cancel your ₹{o.data['total']} order from {o.data['restaurant_name']}?", None
+        total, rest = o.data["total"], o.data["restaurant_name"]
+        return t.tr(
+            f"Cancel your ₹{total} order from {rest}?",
+            f"{rest} ka ₹{total} wala order cancel karein?",
+        ), None
     if name == "clear_cart":
         c = await tools.call("view_cart", {})
         if c.ok and c.data["items"]:
-            return (
-                f"Remove all {c.data['item_count']} item(s) from {c.data['restaurant_name']} "
-                f"(₹{c.data['total']}) from your cart?"
+            n, rest, total = (c.data[k] for k in ("item_count", "restaurant_name", "total"))
+            return t.tr(
+                f"Remove all {n} item(s) from {rest} (₹{total}) from your cart?",
+                f"Cart se {rest} ke saare {n} item (₹{total}) hata dein?",
             ), None
         return None, None
     if name == "add_to_cart" and args.get("replace_cart"):
@@ -342,14 +422,24 @@ async def _needs_confirmation(
         if r.ok or not str(r.data.get("error", "")).startswith("cart_has_other_restaurant"):
             return None, r
         c = await tools.call("view_cart", {})
-        held = f"{c.data['item_count']} item(s) from {c.data['restaurant_name']}" if c.ok else "it"
-        return f"Your cart has {held}. Empty it and start a new cart with this dish?", None
+        n, rest = (c.data.get(k, "") for k in ("item_count", "restaurant_name"))
+        return t.tr(
+            f"Your cart has {n} item(s) from {rest}. Empty it and start a new cart with this dish?",
+            f"Cart mein {rest} ke {n} item hain. Unhe hatakar is dish se naya cart banayein?",
+        ), None
     return None, None
 
 
-def _config(tools: TwiggyTools) -> types.GenerateContentConfig:
+def _config(tools: TwiggyTools, time_zone: str | None) -> types.GenerateContentConfig:
+    prompt = SYSTEM_PROMPT
+    if time_zone:
+        now = local_now(time_zone)
+        prompt += (
+            f"\n## Now\nThe user's local time is {now:%A %H:%M} ({meal_at(now.hour)}). If they ask "
+            "what to eat now without naming a dish, suggest food that suits this time.\n"
+        )
     return types.GenerateContentConfig(
-        system_instruction=SYSTEM_PROMPT,
+        system_instruction=prompt,
         tools=[types.Tool(function_declarations=tools.declarations)],
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         thinking_config=types.ThinkingConfig(
@@ -358,8 +448,10 @@ def _config(tools: TwiggyTools) -> types.GenerateContentConfig:
     )
 
 
-async def _agent_loop(t: Turn, tools: TwiggyTools, llm: LLM) -> AsyncIterator[Event]:
-    config = _config(tools)
+async def _agent_loop(
+    t: Turn, tools: TwiggyTools, llm: LLM, time_zone: str | None
+) -> AsyncIterator[Event]:
+    config = _config(tools, time_zone)
     allowed = {d.name for d in tools.declarations}
     for _ in range(get_settings().agent_max_steps):
         t.model_calls += 1
@@ -381,7 +473,12 @@ async def _agent_loop(t: Turn, tools: TwiggyTools, llm: LLM) -> AsyncIterator[Ev
             )
         calls = [p.function_call for p in parts if p.function_call]
         if not calls and not said_something:  # blocked or empty reply: don't leave silence
-            yield t.say("Sorry, I didn't get that. Could you say it another way?")
+            yield t.say(
+                t.tr(
+                    "Sorry, I didn't get that. Could you say it another way?",
+                    "Sorry, samajh nahi aaya. Thoda alag tarah se bolenge?",
+                )
+            )
             return
         t.history.append(types.Content(role="model", parts=parts))
         if not calls:
@@ -395,7 +492,7 @@ async def _agent_loop(t: Turn, tools: TwiggyTools, llm: LLM) -> AsyncIterator[Ev
             args = _apply_constraints(t, name, dict(fc.args or {}))
             yield {"type": "tool_call", "name": name, "args": args}
             question, done = (
-                await _needs_confirmation(tools, name, args)
+                await _needs_confirmation(t, tools, name, args)
                 if name in allowed and closing is None
                 else (None, None)
             )
@@ -403,7 +500,9 @@ async def _agent_loop(t: Turn, tools: TwiggyTools, llm: LLM) -> AsyncIterator[Ev
                 result = {"status": "skipped: waiting for the user's reply"}
             elif question:
                 t.pending = {"kind": "action", "name": name, "args": args}
-                closing = question + " Reply yes to go ahead."
+                closing = question + t.tr(
+                    " Reply yes to go ahead.", " Aage badhne ke liye haan bolein."
+                )
                 yield {"type": "confirm_action", "question": closing}
                 result = {"status": "held: the app asked the user to confirm"}
             elif done is not None:  # ran (or failed) while checking whether to ask
@@ -414,7 +513,9 @@ async def _agent_loop(t: Turn, tools: TwiggyTools, llm: LLM) -> AsyncIterator[Ev
                 result = strip_untrusted(done.data) if done.ok else done.data
             elif name == "ask_user":
                 t.clarified = True
-                closing = str(args.get("question", "")).strip() or "Could you tell me more?"
+                closing = str(args.get("question", "")).strip() or t.tr(
+                    "Could you tell me more?", "Thoda aur bataiye?"
+                )
                 yield {"type": "clarify", "question": closing}
                 result = {"status": "asked; wait for the user's reply"}
             elif name in HIDDEN_FROM_MODEL or name not in allowed:
@@ -426,14 +527,9 @@ async def _agent_loop(t: Turn, tools: TwiggyTools, llm: LLM) -> AsyncIterator[Ev
                 if r.ok and name in CART_TOOLS:
                     yield {"type": "cart", "cart": r.data}
                 if r.ok and name == "preview_order":
-                    t.pending = {
-                        "kind": "order",
-                        "confirmation_id": r.data["confirmation_id"],
-                        "total": r.data["total"],
-                        "requires_ack": r.data["requires_high_value_ack"],
-                    }
+                    t.pending = _pending_order(r.data)
                     yield {"type": "preview", "preview": r.data}
-                    closing = _preview_text(r.data)
+                    closing = _preview_text(t, r.data)
                 result = strip_untrusted(r.data) if r.ok else r.data
             responses.append(
                 types.Part(
@@ -445,17 +541,29 @@ async def _agent_loop(t: Turn, tools: TwiggyTools, llm: LLM) -> AsyncIterator[Ev
             yield t.say(closing)
             return
 
-    yield t.say("Sorry, I couldn't finish that. Could you say it a bit differently?")
+    yield t.say(
+        t.tr(
+            "Sorry, I couldn't finish that. Could you say it a bit differently?",
+            "Sorry, yeh poora nahi ho paya. Thoda alag tarah se bolenge?",
+        )
+    )
 
 
-def _preview_text(p: dict[str, Any]) -> str:
-    lines = [f"- {i['quantity']} × {i['name']}: ₹{i['line_total']}" for i in p["items"]]
-    text = (
-        f"Here's your order from {p['restaurant_name']}:\n"
-        + "\n".join(lines)
-        + f"\nTotal ₹{p['total']}, arriving in about {p['eta_minutes']} minutes, "
-        f"to {p['deliver_to'] or 'your saved address'}.\n"
+def _preview_text(t: Turn, p: dict[str, Any]) -> str:
+    lines = "\n".join(f"- {i['quantity']} × {i['name']}: ₹{i['line_total']}" for i in p["items"])
+    rest, total, eta, to = (p[k] for k in ("restaurant_name", "total", "eta_minutes", "deliver_to"))
+    text = t.tr(
+        f"Here's your order from {rest}:\n{lines}\nTotal ₹{total}, arriving in about {eta} "
+        f"minutes, to {to or 'your saved address'}.\n",
+        f"{rest} se aapka order:\n{lines}\nTotal ₹{total}, lagbhag {eta} minute mein, "
+        f"{to or 'aapke saved address'} par.\n",
     )
     if p["requires_high_value_ack"]:
-        text += "This is above ₹2,000 or your budget, so I'll ask you to confirm twice.\n"
-    return text + "Reply **yes** to place it, or tell me what to change."
+        text += t.tr(
+            "This is above ₹2,000 or your budget, so I'll ask you to confirm twice.\n",
+            "Yeh ₹2,000 ya aapke budget se zyada hai, isliye do baar confirm karna hoga.\n",
+        )
+    return text + t.tr(
+        "Reply **yes** to place it, or tell me what to change.",
+        "Order karne ke liye **haan** bolein, ya batayein kya badalna hai.",
+    )

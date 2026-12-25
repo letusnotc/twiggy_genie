@@ -13,11 +13,14 @@ _YES = {
     "confirm", "confirmed", "go ahead", "go for it", "do it", "place it", "place the order",
     "place order", "order it", "yes place it", "yes go ahead", "yes confirm",
     "haan", "haa", "han", "haan ji", "ji haan", "theek hai", "thik hai",
-    "chalo", "kar do", "order kar do", "haan kar do",
+    "chalo", "kar do", "order kar do", "haan kar do", "kar dijiye", "haan kar dijiye",
+    "order karo", "haan order karo", "place karo", "haan place karo", "mangwa do", "bilkul",
+    "haan order kar do", "place kar do", "haan place kar do", "haan mangwa do",
 }  # fmt: skip
 _NO = {
     "no", "n", "nope", "nah", "cancel", "stop", "don't", "dont", "do not", "not now",
-    "nahi", "nahin", "na", "mat karo", "rehne do", "no thanks", "no thank you",
+    "nahi", "nahin", "na", "mat karo", "rehne do", "rehne dijiye", "nahi chahiye",
+    "cancel karo", "cancel kar do", "no thanks", "no thank you",
 }  # fmt: skip
 
 _STRIP = re.compile(r"[^\w\s']")
@@ -33,3 +36,28 @@ def is_yes(text: str) -> bool:
 
 def is_no(text: str) -> bool:
     return _norm(text) in _NO
+
+
+def is_question(text: str) -> bool:
+    asks = {"kya", "kitna", "kitni", "kitne", "kaisa", "kaisi"}  # often typed without a "?"
+    return "?" in text or bool(asks.intersection(_norm(text).split()))
+
+
+# Common Hindi words in Latin script that aren't also English words.
+_HINDI = {
+    "mujhe", "mera", "meri", "mere", "aap", "tum", "hum", "chahiye", "hai", "hain", "hoon", "hu",
+    "kya", "kaise", "kitna", "kitne", "kab", "kahan", "kuch", "kuchh", "koi", "aur", "bhi", "nahi",
+    "nahin", "haan", "khana", "khaana", "khaani", "khane", "bhook", "karo", "kardo", "karna",
+    "dijiye", "dena", "dedo", "batao", "dikhao", "mangao", "mangwao", "mangwa", "chalo", "wala",
+    "wali", "waala", "yaar", "bhai", "accha", "acha", "theek", "thik", "jaldi", "sasta", "teekha",
+    "tikha", "meetha", "zyada", "thoda", "abhi", "aaj", "raat", "subah", "ek", "teen", "rehne",
+    "bilkul", "liye", "saath", "bina",
+}  # fmt: skip
+
+
+def is_hinglish(text: str) -> bool | None:
+    """Whether to reply in Hinglish; None when a short message ("ok", "2") doesn't tell."""
+    words = _norm(text).split()
+    if _HINDI.intersection(words) or re.search(r"[\u0900-\u097f]", text):
+        return True
+    return False if len(words) >= 3 else None

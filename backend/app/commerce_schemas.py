@@ -1,7 +1,7 @@
 """Typed inputs/outputs of the commerce layer, shared by REST and the MCP tools."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -11,6 +11,9 @@ from app.schemas import Allergens
 OrderStatus = Literal[
     "PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"
 ]
+
+
+Meal = Literal["breakfast", "lunch", "snacks", "dinner", "late-night"]
 
 
 class SearchIn(BaseModel):
@@ -40,6 +43,15 @@ class DishOut(BaseModel):
     prep_minutes: int
     rating: float
     eta_minutes: int
+
+
+class PickOut(DishOut):
+    restaurant_name: str
+
+
+class SuggestionsOut(BaseModel):
+    meal: Meal
+    dishes: list[PickOut]
 
 
 class RestaurantOut(BaseModel):
@@ -189,3 +201,53 @@ class OrderOut(BaseModel):
     eta_minutes_remaining: int
     cancellable: bool
     timeline: list[TimelineEntry]
+
+
+class Count(BaseModel):
+    name: str
+    count: int
+
+
+class NutritionOut(BaseModel):
+    """Estimates for typical servings: the dataset has no measured values."""
+
+    calories: int
+    protein_g: int
+    calories_per_plate: int
+    protein_g_per_plate: int
+    most_protein: str = Field(description="The ordered dish with the most protein per plate")
+
+
+class InsightsOut(BaseModel):
+    """From the user's own orders, cancelled ones left out. Lists start with the most frequent."""
+
+    orders: int
+    spent: int
+    average: int
+    first_order: date
+    last_order_at: datetime
+    restaurants: list[Count]
+    cuisines: list[Count]
+    dishes: list[Count] = Field(description="Counted in plates")
+    meals: list[Count] = Field(description="Time of day, in the user's time zone")
+    weekday: str
+    average_spice: float
+    veg_percent: int
+    budget: int
+    over_budget: int = Field(description="Orders above the profile's budget")
+    nutrition: NutritionOut | None
+
+
+class TryNext(BaseModel):
+    dish: PickOut
+    why: str
+
+
+class StoryOut(BaseModel):
+    """Written by the model from InsightsOut."""
+
+    personality: str
+    about: str
+    pattern: str
+    tip: str
+    try_next: TryNext | None

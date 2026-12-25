@@ -36,6 +36,8 @@ class ChatIn(BaseModel):
         None, description="The preview card's buttons"
     )
 
+    time_zone: str | None = Field(None, max_length=64, description="The user's, e.g. Asia/Kolkata")
+
     @model_validator(mode="after")
     def _one_of(self) -> "ChatIn":
         if not self.message and not self.action:
@@ -81,6 +83,7 @@ async def chat(
             conversation_id=body.conversation_id,
             message=body.message,
             action=body.action,
+            time_zone=body.time_zone,
         ):
             yield f"event: {e['type']}\ndata: {json.dumps(e, default=str)}\n\n"
 

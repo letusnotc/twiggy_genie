@@ -1,0 +1,186 @@
+{
+  "Aloo Paratha": {
+    "kcal": 350,
+    "protein_g": 8
+  },
+  "Bhel Puri": {
+    "kcal": 280,
+    "protein_g": 6
+  },
+  "Butter Chicken": {
+    "kcal": 480,
+    "protein_g": 28
+  },
+  "Chettinad Chicken": {
+    "kcal": 420,
+    "protein_g": 30
+  },
+  "Chicken Kathi Roll": {
+    "kcal": 450,
+    "protein_g": 22
+  },
+  "Chilli Paneer": {
+    "kcal": 410,
+    "protein_g": 16
+  },
+  "Chocolate Brownie": {
+    "kcal": 350,
+    "protein_g": 4
+  },
+  "Chole Bhature": {
+    "kcal": 650,
+    "protein_g": 15
+  },
+  "Crab Masala": {
+    "kcal": 320,
+    "protein_g": 26
+  },
+  "Dabeli": {
+    "kcal": 300,
+    "protein_g": 6
+  },
+  "Dal Makhani": {
+    "kcal": 380,
+    "protein_g": 12
+  },
+  "Egg Biryani": {
+    "kcal": 550,
+    "protein_g": 18
+  },
+  "Egg Fried Rice": {
+    "kcal": 480,
+    "protein_g": 14
+  },
+  "Fish Fry": {
+    "kcal": 350,
+    "protein_g": 25
+  },
+  "Fruit Custard": {
+    "kcal": 220,
+    "protein_g": 4
+  },
+  "Grilled Chicken Bowl": {
+    "kcal": 450,
+    "protein_g": 35
+  },
+  "Gulab Jamun": {
+    "kcal": 300,
+    "protein_g": 3
+  },
+  "Hyderabadi Chicken Biryani": {
+    "kcal": 680,
+    "protein_g": 32
+  },
+  "Idli Sambar": {
+    "kcal": 300,
+    "protein_g": 9
+  },
+  "Jeera Rice": {
+    "kcal": 320,
+    "protein_g": 5
+  },
+  "Kadai Paneer": {
+    "kcal": 430,
+    "protein_g": 18
+  },
+  "Kung Pao Chicken": {
+    "kcal": 460,
+    "protein_g": 26
+  },
+  "Lemon Rice": {
+    "kcal": 340,
+    "protein_g": 6
+  },
+  "Masala Dosa": {
+    "kcal": 380,
+    "protein_g": 8
+  },
+  "Medu Vada": {
+    "kcal": 320,
+    "protein_g": 7
+  },
+  "Millet Khichdi": {
+    "kcal": 310,
+    "protein_g": 10
+  },
+  "Mutton Biryani": {
+    "kcal": 750,
+    "protein_g": 34
+  },
+  "Mysore Masala Dosa": {
+    "kcal": 420,
+    "protein_g": 9
+  },
+  "Paneer Biryani": {
+    "kcal": 600,
+    "protein_g": 20
+  },
+  "Paneer Butter Masala": {
+    "kcal": 470,
+    "protein_g": 16
+  },
+  "Paneer Tikka Salad": {
+    "kcal": 320,
+    "protein_g": 18
+  },
+  "Pani Puri": {
+    "kcal": 210,
+    "protein_g": 4
+  },
+  "Pav Bhaji": {
+    "kcal": 550,
+    "protein_g": 12
+  },
+  "Peanut Chikki": {
+    "kcal": 180,
+    "protein_g": 5
+  },
+  "Prawn Curry": {
+    "kcal": 360,
+    "protein_g": 24
+  },
+  "Quinoa Salad": {
+    "kcal": 280,
+    "protein_g": 9
+  },
+  "Rasmalai": {
+    "kcal": 260,
+    "protein_g": 7
+  },
+  "Rava Upma": {
+    "kcal": 270,
+    "protein_g": 6
+  },
+  "Rogan Josh": {
+    "kcal": 490,
+    "protein_g": 28
+  },
+  "Schezwan Fried Rice": {
+    "kcal": 450,
+    "protein_g": 8
+  },
+  "Sprouts Chaat": {
+    "kcal": 200,
+    "protein_g": 9
+  },
+  "Vada Pav": {
+    "kcal": 290,
+    "protein_g": 6
+  },
+  "Veg Dum Biryani": {
+    "kcal": 520,
+    "protein_g": 11
+  },
+  "Veg Hakka Noodles": {
+    "kcal": 420,
+    "protein_g": 9
+  },
+  "Veg Manchurian": {
+    "kcal": 340,
+    "protein_g": 6
+  },
+  "Veg Thali": {
+    "kcal": 850,
+    "protein_g": 22
+  }
+}

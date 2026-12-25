@@ -15,7 +15,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
 
 from app.agent import llm as llm_module
-from app.agent.gate import is_no, is_yes
+from app.agent.gate import is_hinglish, is_no, is_yes
 from app.agent.orchestrator import run_turn
 from app.agent.tools import strip_untrusted
 from app.config import get_settings
@@ -108,7 +108,18 @@ async def _preview(g: Genie, dish: str = "D0001", qty: int = 1) -> list[dict[str
 
 
 @pytest.mark.parametrize(
-    "text", ["yes", "Yes!", "YES please", "ok", "haan", "Haan ji", "place it", "go ahead 👍"]
+    "text",
+    [
+        "yes",
+        "Yes!",
+        "YES please",
+        "ok",
+        "haan",
+        "Haan ji",
+        "haan order kar do",
+        "place it",
+        "go ahead 👍",
+    ],
 )
 def test_plain_yes(text: str) -> None:
     assert is_yes(text)
@@ -179,6 +190,26 @@ async def test_other_message_drops_the_preview(server: str, engine: Engine) -> N
     await _preview(g)
     await g.say(FakeLLM(say("Sure, what should I change?")), "hmm wait")
     ev = await g.say(FakeLLM(say("Yes to what?")), "yes")  # no preview pending any more
+    assert "order" not in types_of(ev) and g.orders() == []
+
+
+@pytest.mark.anyio
+async def test_a_question_reopens_the_preview(server: str, engine: Engine) -> None:
+    g = Genie(server, engine)
+    await _preview(g)
+    ev = await g.say(FakeLLM(say("Haan, isme dairy hai.")), "isme dairy hai kya")
+    assert "preview" in types_of(ev) and "haan" in last_text(ev) and g.orders() == []
+    ev = await g.say(NEVER, "haan order kar do")
+    assert "order" in types_of(ev) and len(g.orders()) == 1
+
+
+@pytest.mark.anyio
+async def test_yes_to_genies_own_question_is_not_an_order(server: str, engine: Engine) -> None:
+    g = Genie(server, engine)
+    await _preview(g)
+    ev = await g.say(FakeLLM(say("It is. Want a milder one instead?")), "is it spicy?")
+    assert "preview" not in types_of(ev)
+    ev = await g.say(FakeLLM(say("Looking for one.")), "yes")
     assert "order" not in types_of(ev) and g.orders() == []
 
 
@@ -317,3 +348,54 @@ async def test_my_usual_reorders_from_past_orders(server: str, engine: Engine) -
     traced = [e["summary"] for e in ev if e["type"] == "tool_result"]
     assert traced[0].startswith("Looked at your past orders → ")
     assert "preview" in types_of(ev) and len(g.orders()) == 1  # still waits for a yes
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("mujhe kuch teekha khaana hai", True),
+        ("कुछ मीठा", True),
+        ("something spicy under 300", False),
+        ("ok", None),
+        ("D0001", None),
+    ],
+)
+def test_is_hinglish(text: str, expected: bool | None) -> None:
+    assert is_hinglish(text) is expected
+
+
+@pytest.mark.anyio
+async def test_hinglish_chat_gets_hinglish_replies(server: str, engine: Engine) -> None:
+    g = Genie(server, engine)
+    llm = FakeLLM(call("add_to_cart", dish_id="D0001", quantity=1), call("preview_order"))
+    ev = await g.say(llm, "mujhe dosa chahiye")
+    assert "haan" in last_text(ev)
+    ev = await g.say(NEVER, "haan kar do")
+    assert "order ho gaya" in last_text(ev) and len(g.orders()) == 1
+    ev = await g.say(FakeLLM(call("cancel_order", order_id=g.orders()[0]["id"])), "cancel my order")
+    assert "Reply yes" in last_text(ev)  # back to English when they switch
+
+
+@pytest.mark.anyio
+async def test_genie_knows_the_users_local_time(server: str, engine: Engine) -> None:
+    g = Genie(server, engine)
+    prompts: list[str] = []
+
+    class Peek(FakeLLM):
+        async def stream(self, contents: Any, config: Any) -> AsyncIterator[Any]:
+            prompts.append(str(config.system_instruction))
+            async for chunk in super().stream(contents, config):
+                yield chunk
+
+    for zone in ("America/New_York", None):
+        async for _ in run_turn(
+            sessions=g.sessions,
+            llm=Peek(say("hi")),
+            user_id=g.user_id,
+            bearer=g.token,
+            conversation_id=None,
+            message="hello there Genie",
+            time_zone=zone,
+        ):
+            pass
+    assert "local time is" in prompts[0] and "local time is" not in prompts[1]

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
 import { AppShell } from "@/components/app-shell";
-import { Mascot } from "@/components/ds";
+import { Mascot, pillClass } from "@/components/ds";
 import { type User, backend, sessionToken } from "@/lib/backend";
 
 export const metadata: Metadata = { title: "Your orders · Twiggy" };
@@ -42,7 +42,10 @@ async function OrdersLoader() {
   return (
     <AppShell user={(await me.json()) as User}>
       <div className="mx-auto max-w-3xl px-4 py-8 md:px-8">
-        <h1 className="font-display text-4xl font-black">Your orders</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="font-display text-4xl font-black">Your orders</h1>
+          {orders.length > 0 && <Link href="/analysis" className={pillClass("grove")}>Analyse my orders</Link>}
+        </div>
         {orders.length === 0 ? (
           <div className="mt-10 text-center">
             <Mascot name="rider" className="mx-auto h-auto w-40" />
