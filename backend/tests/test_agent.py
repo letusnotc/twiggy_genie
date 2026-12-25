@@ -108,7 +108,18 @@ async def _preview(g: Genie, dish: str = "D0001", qty: int = 1) -> list[dict[str
 
 
 @pytest.mark.parametrize(
-    "text", ["yes", "Yes!", "YES please", "ok", "haan", "Haan ji", "place it", "go ahead 👍"]
+    "text",
+    [
+        "yes",
+        "Yes!",
+        "YES please",
+        "ok",
+        "haan",
+        "Haan ji",
+        "haan order kar do",
+        "place it",
+        "go ahead 👍",
+    ],
 )
 def test_plain_yes(text: str) -> None:
     assert is_yes(text)
@@ -179,6 +190,26 @@ async def test_other_message_drops_the_preview(server: str, engine: Engine) -> N
     await _preview(g)
     await g.say(FakeLLM(say("Sure, what should I change?")), "hmm wait")
     ev = await g.say(FakeLLM(say("Yes to what?")), "yes")  # no preview pending any more
+    assert "order" not in types_of(ev) and g.orders() == []
+
+
+@pytest.mark.anyio
+async def test_a_question_reopens_the_preview(server: str, engine: Engine) -> None:
+    g = Genie(server, engine)
+    await _preview(g)
+    ev = await g.say(FakeLLM(say("Haan, isme dairy hai.")), "isme dairy hai kya")
+    assert "preview" in types_of(ev) and "haan" in last_text(ev) and g.orders() == []
+    ev = await g.say(NEVER, "haan order kar do")
+    assert "order" in types_of(ev) and len(g.orders()) == 1
+
+
+@pytest.mark.anyio
+async def test_yes_to_genies_own_question_is_not_an_order(server: str, engine: Engine) -> None:
+    g = Genie(server, engine)
+    await _preview(g)
+    ev = await g.say(FakeLLM(say("It is. Want a milder one instead?")), "is it spicy?")
+    assert "preview" not in types_of(ev)
+    ev = await g.say(FakeLLM(say("Looking for one.")), "yes")
     assert "order" not in types_of(ev) and g.orders() == []
 
 

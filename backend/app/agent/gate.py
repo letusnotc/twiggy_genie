@@ -15,6 +15,7 @@ _YES = {
     "haan", "haa", "han", "haan ji", "ji haan", "theek hai", "thik hai",
     "chalo", "kar do", "order kar do", "haan kar do", "kar dijiye", "haan kar dijiye",
     "order karo", "haan order karo", "place karo", "haan place karo", "mangwa do", "bilkul",
+    "haan order kar do", "place kar do", "haan place kar do", "haan mangwa do",
 }  # fmt: skip
 _NO = {
     "no", "n", "nope", "nah", "cancel", "stop", "don't", "dont", "do not", "not now",
@@ -35,6 +36,11 @@ def is_yes(text: str) -> bool:
 
 def is_no(text: str) -> bool:
     return _norm(text) in _NO
+
+
+def is_question(text: str) -> bool:
+    asks = {"kya", "kitna", "kitni", "kitne", "kaisa", "kaisi"}  # often typed without a "?"
+    return "?" in text or bool(asks.intersection(_norm(text).split()))
 
 
 # Common Hindi words in Latin script that aren't also English words.

@@ -37,7 +37,7 @@ def test_unknown_time_zones_fall_back_to_india() -> None:
 def test_suggestions_follow_the_users_clock_and_profile(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    h = user(client, diet="veg", allergens=["gluten"])
+    h = user(client, diet="veg", allergens=["gluten"], budget=300)
     fixed = datetime(2026, 12, 25, 3, 0, tzinfo=UTC)  # 08:30 in India, 22:00 the day before in NY
 
     class Clock(datetime):
@@ -52,6 +52,7 @@ def test_suggestions_follow_the_users_clock_and_profile(
     assert len(india["dishes"]) == 6 and india["dishes"] != new_york["dishes"]
     for d in india["dishes"] + new_york["dishes"]:
         assert d["veg_type"] == "veg" and "gluten" not in d["allergens"]
+        assert d["price"] <= 300
     assert client.get("/api/suggestions").status_code == 401
 
 

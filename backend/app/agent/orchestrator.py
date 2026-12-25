@@ -25,7 +25,7 @@ from google.genai import types
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.agent.gate import is_hinglish, is_no, is_yes
+from app.agent.gate import is_hinglish, is_no, is_question, is_yes
 from app.agent.llm import LLM
 from app.agent.prompts import PROMPT_VERSION, SYSTEM_PROMPT
 from app.agent.tools import (
@@ -196,10 +196,14 @@ async def run_turn(
                     )
                 )
             elif message:
+                previewed = t.pending is not None and t.pending.get("kind", "order") == "order"
                 t.pending = None  # anything else moves on from the preview
                 t.history.append(_user_text(message))
                 async for e in _agent_loop(t, tools, llm, time_zone):
                     yield t.show(e)
+                if previewed and is_question(message) and _only_answered(t):
+                    async for e in _preview_again(t, tools):
+                        yield t.show(e)
             else:
                 yield t.show(
                     t.say(
@@ -227,6 +231,34 @@ async def run_turn(
         stats["latency_ms"],
     )
     yield {"type": "done", "stats": stats}
+
+
+def _only_answered(t: Turn) -> bool:
+    """The model changed nothing and asked nothing back, so a following "yes" can only mean the
+    order. If it asked something ("want me to swap it?"), that yes must go to the model."""
+    reply = " ".join(p.text or "" for p in t.history[-1].parts or [] if not p.thought)
+    return not t.pending and "?" not in reply and set(t.tool_calls) <= {"get_menu", "get_profile"}
+
+
+async def _preview_again(t: Turn, tools: TwiggyTools) -> AsyncIterator[Event]:
+    args = _apply_constraints(t, "preview_order", {})
+    yield {"type": "tool_call", "name": "preview_order", "args": args}
+    t.tool_calls.append("preview_order")
+    r = await tools.call("preview_order", args)
+    yield _result_event("preview_order", args, r)
+    if r.ok:
+        t.pending = _pending_order(r.data)
+        yield {"type": "preview", "preview": r.data}
+        yield t.say(_preview_text(t, r.data))
+
+
+def _pending_order(preview: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "kind": "order",
+        "confirmation_id": preview["confirmation_id"],
+        "total": preview["total"],
+        "requires_ack": preview["requires_high_value_ack"],
+    }
 
 
 def _result_event(name: str, args: dict[str, Any], r: ToolResult) -> Event:
@@ -495,12 +527,7 @@ async def _agent_loop(
                 if r.ok and name in CART_TOOLS:
                     yield {"type": "cart", "cart": r.data}
                 if r.ok and name == "preview_order":
-                    t.pending = {
-                        "kind": "order",
-                        "confirmation_id": r.data["confirmation_id"],
-                        "total": r.data["total"],
-                        "requires_ack": r.data["requires_high_value_ack"],
-                    }
+                    t.pending = _pending_order(r.data)
                     yield {"type": "preview", "preview": r.data}
                     closing = _preview_text(t, r.data)
                 result = strip_untrusted(r.data) if r.ok else r.data

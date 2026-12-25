@@ -66,7 +66,7 @@ def meal_at(hour: int) -> Meal:
 def best_dishes(
     db: Session, user: User, n: int, meal: Meal | None = None, skip: Collection[str] = ()
 ) -> list[PickOut]:
-    """Top-rated dishes this user can order now, the meal's own first; no two alike.
+    """Top-rated dishes this user can order now within budget, the meal's own first; no two alike.
 
     `skip` leaves out dish names (e.g. ones they already know).
     """
@@ -74,6 +74,7 @@ def best_dishes(
         select(Dish, Restaurant)
         .join(Restaurant, Restaurant.id == Dish.restaurant_id)
         .where(Restaurant.city == user.city, Restaurant.is_open.is_(True))
+        .where(Dish.price <= user.budget)
         .order_by(Dish.rating.desc(), Dish.id)
     )
     safe = [
