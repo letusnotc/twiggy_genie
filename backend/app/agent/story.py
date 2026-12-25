@@ -47,7 +47,9 @@ class _Reply(BaseModel):
 async def write_story(llm: LLM, stats: InsightsOut, not_tried: list[PickOut]) -> StoryOut:
     """Raises ValueError when the model's reply isn't usable."""
     facts: dict[str, Any] = {
-        "orders": stats.model_dump(mode="json", exclude={"last_order_at"}),
+        "orders": stats.model_dump(
+            mode="json", exclude={"last_order_at", "nutrition"}
+        ),  # estimates: no advice from them
         "not_tried": [
             d.model_dump(include={"id", "name", "restaurant_name", "price", "spice_level"})
             for d in not_tried

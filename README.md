@@ -165,7 +165,9 @@ Body: `{conversation_id?, message}` or `{conversation_id, action: "confirm" | "c
   breakfast, lunch, snacks, dinner or late-night food for the user's local hour (default: India).
 - **Analysis page**: the numbers come from database queries over the user's own orders. One Gemini
   call then writes a few cards from those totals: no name, address or email is sent, and it can
-  only recommend a dish the code already checked. The result is reused until the next order.
+  only recommend a dish the code already checked. Calories and protein are
+  Gemini's estimates per typical serving, asked for once and saved in
+  [`nutrition.json`](backend/app/services/nutrition.json) (the dataset has none). The result is reused until the next order.
 - History is stored server-side (`conversations` table), so a client can't forge a "yes".
 
 Tests drive the orchestrator with a scripted fake model, so the rules above are verified

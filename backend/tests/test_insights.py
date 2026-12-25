@@ -1,17 +1,19 @@
 """Time-of-day suggestions and the analysis page."""
 
 import json
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, update
+from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
 from app.agent import llm as llm_module
-from app.models import Order, User
+from app.models import Dish, Order, User
 from app.services.meals import local_now, meal_at
+from app.services.nutrition import ESTIMATES, nutrition
 from tests.test_agent import FakeLLM, say
 from tests.test_commerce import H, _order, dishes, user
 
@@ -51,6 +53,24 @@ def test_suggestions_follow_the_users_clock_and_profile(
     for d in india["dishes"] + new_york["dishes"]:
         assert d["veg_type"] == "veg" and "gluten" not in d["allergens"]
     assert client.get("/api/suggestions").status_code == 401
+
+
+def test_nutrition_counts_every_plate_and_size() -> None:
+    dosa, butter = ESTIMATES["Masala Dosa"], ESTIMATES["Butter Chicken"]
+    n = nutrition(Counter({"Masala Dosa": 1, "Masala Dosa (Large)": 2, "Butter Chicken": 1}))
+    assert n is not None
+    assert n.calories == 3 * dosa["kcal"] + butter["kcal"]
+    assert n.protein_g == 3 * dosa["protein_g"] + butter["protein_g"]
+    assert n.calories_per_plate == round(n.calories / 4)
+    assert n.protein_g_per_plate == round(n.protein_g / 4)
+    assert n.most_protein == "Butter Chicken"
+    assert nutrition(Counter({"Not on any menu": 1})) is None
+
+
+def test_every_dish_has_a_nutrition_estimate(engine: Engine) -> None:
+    with Session(engine) as db:
+        kinds = {name.split(" (")[0] for name in db.scalars(select(Dish.name).distinct())}
+    assert kinds == set(ESTIMATES)
 
 
 def _history(client: TestClient, engine: Engine, h: H) -> None:
@@ -103,7 +123,7 @@ def test_story_is_private_safe_and_written_once(
 
     def pick_first(contents: Any) -> Any:
         sent = contents[0].parts[0].text
-        assert "Secret" not in sent and me["id"] not in sent
+        assert "Secret" not in sent and me["id"] not in sent and "calories" not in sent
         offered.extend(json.loads(sent)["not_tried"])
         return _reply(offered[0]["id"])
 

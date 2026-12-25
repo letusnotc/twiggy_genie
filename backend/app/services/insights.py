@@ -9,6 +9,7 @@ from app.commerce_schemas import Count, InsightsOut
 from app.models import Order, Restaurant, User
 from app.services.errors import CommerceError
 from app.services.meals import local_now, meal_at
+from app.services.nutrition import nutrition
 
 
 def ordered_dishes(db: Session, user: User) -> set[str]:
@@ -55,4 +56,5 @@ def insights(db: Session, user: User, time_zone: str | None) -> InsightsOut:
         ),
         budget=user.budget,
         over_budget=sum(o.total > user.budget for o in orders),
+        nutrition=nutrition(dishes),
     )

@@ -208,6 +208,16 @@ class Count(BaseModel):
     count: int
 
 
+class NutritionOut(BaseModel):
+    """Estimates for typical servings: the dataset has no measured values."""
+
+    calories: int
+    protein_g: int
+    calories_per_plate: int
+    protein_g_per_plate: int
+    most_protein: str = Field(description="The ordered dish with the most protein per plate")
+
+
 class InsightsOut(BaseModel):
     """From the user's own orders, cancelled ones left out. Lists start with the most frequent."""
 
@@ -225,6 +235,7 @@ class InsightsOut(BaseModel):
     veg_percent: int
     budget: int
     over_budget: int = Field(description="Orders above the profile's budget")
+    nutrition: NutritionOut | None
 
 
 class TryNext(BaseModel):
