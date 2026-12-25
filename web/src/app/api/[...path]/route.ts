@@ -10,6 +10,8 @@ const ALLOWED: [method: string, path: RegExp][] = [
   ["POST", /^cart\/items$/],
   ["PUT", /^cart\/items$/],
   ["GET", /^me$/],
+  ["GET", /^insights$/],
+  ["POST", /^insights\/story$/],
   ["GET", /^orders\/[0-9a-f-]{36}$/],
   ["GET", /^orders\/[0-9a-f-]{36}\/events$/],
   ["POST", /^orders\/[0-9a-f-]{36}\/cancel$/],
@@ -34,7 +36,7 @@ async function handle(req: NextRequest, { params }: { params: Promise<{ path: st
   const body = req.method === "GET" ? undefined : await req.text();
   if (body && body.length > MAX_BODY) return NextResponse.json({ detail: "request too large" }, { status: 413 });
 
-  const res = await backend(`/api/${path}`, { method: req.method, body, token, signal: req.signal });
+  const res = await backend(`/api/${path}${req.nextUrl.search}`, { method: req.method, body, token, signal: req.signal });
   // Stream the body straight through (chat and order tracking are Server-Sent Events).
   return new Response(res.body, {
     status: res.status,

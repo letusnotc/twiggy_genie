@@ -8,18 +8,32 @@ import { Mascot, Pill, Underline } from "@/components/ds";
 import type { Cart, User } from "@/lib/backend";
 import { type Entry, HIDES_NEXT_TEXT, type Order, groupSteps, reduce, rememberChat, settlePreviews } from "@/lib/chat-events";
 import { sseParser } from "@/lib/sse";
+import { browserTimeZone } from "@/lib/time-zone";
 import { ORDER_STEPS, useOrder } from "@/lib/use-order";
 
 export type Usual = { restaurant_name: string; times_ordered: number; can_reorder: boolean };
 export type Pick = { dish_id: string; name: string; restaurant_name: string; price: number; rating: number; eta_minutes: number; veg_type: string };
 
-const SUGGESTIONS: [emoji: string, label: string, prompt: string][] = [
+export type Meal = "breakfast" | "lunch" | "snacks" | "dinner" | "late-night";
+type Chip = [emoji: string, label: string, prompt: string];
+
+const FOR_MEAL: Record<Meal, { title: string; emoji: string; when: string }> = {
+  breakfast: { title: "Good morning picks", emoji: "🌅", when: "for breakfast" },
+  lunch: { title: "Lunch picks", emoji: "🍛", when: "for lunch" },
+  snacks: { title: "Tea-time picks", emoji: "☕", when: "with my chai" },
+  dinner: { title: "Dinner picks", emoji: "🍲", when: "for dinner" },
+  "late-night": { title: "Late-night picks", emoji: "🌙", when: "tonight" },
+};
+/** Chips for this hour, from dishes this user can really order near them. */
+const mealChips = (meal: Meal, dishes: string[]): Chip[] =>
+  dishes.map((d) => {
+    const ask = `${d.split(" (")[0]} ${FOR_MEAL[meal].when}`;
+    return [FOR_MEAL[meal].emoji, ask, ask];
+  });
+const ANY_TIME: Chip[] = [
   ["🌶️", "Something spicy under ₹300", "Something spicy under ₹300 that arrives in 30 minutes"],
-  ["🥗", "A light, healthy lunch", "A light lunch, nothing fried"],
-  ["🧀", "Paneer for two", "Paneer for two, not too spicy"],
   ["⚡", "Fastest delivery", "What can reach me fastest right now?"],
-  ["⭐", "Top rated nearby", "Show me the best rated dishes near me"],
-  ["🎲", "Surprise me", "Surprise me with something good for dinner"],
+  ["🗣️", "Hinglish mein bolo", "Mujhe kuch teekha aur sasta khaana hai"],
 ];
 
 // What Genie is doing, read from the tools it calls. Diet, allergies and budget are checked in code at each step.
@@ -51,8 +65,8 @@ const errText = (body: unknown, fallback: string): string => {
 };
 
 export function Chat({
-  user, initialCart, picks, usual, initialEntries, initialConversation,
-}: { user: User; initialCart: Cart; picks: Pick[]; usual: Usual | null; initialEntries: Entry[]; initialConversation: string | null }) {
+  user, initialCart, picks, meal, usual, initialEntries, initialConversation,
+}: { user: User; initialCart: Cart; picks: Pick[]; meal: Meal | null; usual: Usual | null; initialEntries: Entry[]; initialConversation: string | null }) {
   const [entries, setEntries] = useState<Entry[]>(initialEntries);
   const [cart, setCart] = useState(initialCart);
   const [input, setInput] = useState("");
@@ -91,7 +105,7 @@ export function Chat({
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...body, conversation_id: conversation.current ?? undefined }),
+        body: JSON.stringify({ ...body, conversation_id: conversation.current ?? undefined, time_zone: browserTimeZone() }),
       });
       // /signout is a route handler (clears the httpOnly cookie), so it needs a full navigation
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
@@ -158,14 +172,15 @@ export function Chat({
   }
 
   const stage = stageOf(entries);
-  const suggestions: typeof SUGGESTIONS = usual
+  const chips = [...(meal ? mealChips(meal, picks.slice(3).map((p) => p.name)) : []), ...ANY_TIME];
+  const suggestions: Chip[] = usual
     ? [
         usual.times_ordered > 1
           ? ["🔁", `Your usual from ${usual.restaurant_name}`, `My usual from ${usual.restaurant_name}, please`]
           : ["🔁", `Order again from ${usual.restaurant_name}`, `Same as last time from ${usual.restaurant_name}, please`],
-        ...SUGGESTIONS,
+        ...chips,
       ]
-    : SUGGESTIONS;
+    : chips;
   const firstName = (user.name || "").split(" ")[0];
 
   return (
@@ -220,7 +235,7 @@ export function Chat({
             </ol>
           </>
         )}
-        <div ref={bottom} />
+        <div ref={bottom} className="scroll-mb-28" />
         <form onSubmit={submit} className="sticky bottom-0 mt-4 bg-cream py-3">
           <div className="flex items-center gap-2 rounded-full border-[3px] border-ink bg-cream-light py-1.5 pr-1.5 pl-5 shadow-[4px_4px_0_var(--color-ink)] focus-within:outline-3 focus-within:outline-mustard">
             <span aria-hidden className="text-lg text-grove">✦</span>
@@ -255,7 +270,7 @@ export function Chat({
           onQty={(id, q) => cartCall("PUT", id, q)}
           onPlace={() => send({ message: "Place my order" })}
         />
-        {picks.length > 0 && <Picks picks={picks} busy={busy} onAdd={(id) => cartCall("POST", id, 1)} />}
+        {picks.length > 0 && <Picks title={meal ? FOR_MEAL[meal].title : "Recommended for you"} picks={picks.slice(0, 3)} busy={busy} onAdd={(id) => cartCall("POST", id, 1)} />}
       </div>
     </div>
   );
@@ -291,11 +306,11 @@ function AgentSteps({ stage, active, intro }: { stage: number; active?: boolean;
   );
 }
 
-function Picks({ picks, busy, onAdd }: { picks: Pick[]; busy: boolean; onAdd: (dishId: string) => void }) {
+function Picks({ title, picks, busy, onAdd }: { title: string; picks: Pick[]; busy: boolean; onAdd: (dishId: string) => void }) {
   return (
-    <section aria-label="Recommended for you" className="rounded-[var(--radius-card)] border-[3px] border-ink bg-cream-light p-5">
-      <p className="font-script text-2xl text-grove">Recommended for you</p>
-      <p className="text-xs text-ink/60">Top rated near you, matching your profile</p>
+    <section aria-label={title} className="rounded-[var(--radius-card)] border-[3px] border-ink bg-cream-light p-5">
+      <p className="font-script text-2xl text-grove">{title}</p>
+      <p className="text-xs text-ink/60">Good for right now, matching your profile</p>
       <ul className="mt-3 divide-y-2 divide-ink/10">
         {picks.map((p) => (
           <li key={p.dish_id} className="flex items-center gap-3 py-2.5">

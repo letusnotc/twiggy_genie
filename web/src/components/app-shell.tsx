@@ -1,18 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { type ReactNode, useEffect } from "react";
 
 import { logout } from "@/app/actions";
 import { Mascot } from "@/components/ds";
 import type { User } from "@/lib/backend";
 import { rememberChat } from "@/lib/chat-events";
+import { saveTimeZone } from "@/lib/time-zone";
 
 
 const NAV = [
   { href: "/chat", label: "Chat", icon: "M3 11.5 12 4l9 7.5M5 10v10h14V10" },
   { href: "/orders", label: "Orders", icon: "M6 8h12l-1 12H7L6 8Zm3 0a3 3 0 0 1 6 0" },
+  { href: "/analysis", label: "Analysis", icon: "M5 20v-7M12 20V5M19 20v-11" },
   { href: "/profile", label: "Profile", icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-8 9c1.5-4 4.5-6 8-6s6.5 2 8 6" },
 ];
 
@@ -30,6 +32,10 @@ const DIET_LABEL = { veg: "Veg", jain: "Jain", eggetarian: "Eggetarian", nonveg:
 export function AppShell({ user, children }: { user: User; children: ReactNode }) {
   const path = usePathname();
   const active = (href: string) => path === href || path.startsWith(`${href}/`);
+  const router = useRouter();
+  useEffect(() => {
+    if (saveTimeZone()) router.refresh(); // first visit from this time zone: redraw for it
+  }, [router]);
   const clearChat = () => rememberChat(null);
 
   return (
@@ -45,7 +51,7 @@ export function AppShell({ user, children }: { user: User; children: ReactNode }
           <details className="relative">
             <summary className="flex cursor-pointer list-none items-center gap-2 rounded-full border-2 border-ink bg-cream-light py-1 pr-3 pl-1 text-sm font-bold focus-visible:outline-3 focus-visible:outline-mustard [&::-webkit-details-marker]:hidden">
               <span className="grid size-8 place-items-center rounded-full border-2 border-ink bg-mustard">
-                <Icon d={NAV[2].icon} className="size-4" />
+                <Icon d={NAV[3].icon} className="size-4" />
               </span>
               <span className="max-w-32 truncate">{user.name || "You"}</span>
               <Icon d="m6 9 6 6 6-6" className="size-4" />

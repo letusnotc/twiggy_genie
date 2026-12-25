@@ -55,7 +55,8 @@ def avoided(user: User, extra: Sequence[str]) -> list[str]:
 _FILLER = {
     "and", "with", "for", "the", "some", "something", "food", "dish", "dishes", "order",
     "want", "please", "under", "spicy", "mild", "light", "hot", "veg", "nonveg", "khana",
-    "mujhe", "aur", "chahiye", "hai", "kuch", "one", "two", "plate", "quantity",
+    "mujhe", "aur", "chahiye", "hai", "kuch", "khaana", "khaani", "karo", "batao", "mangwao", "bhi",
+    "one", "two", "plate", "quantity",
 }  # fmt: skip
 
 
