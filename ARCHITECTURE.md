@@ -555,22 +555,25 @@ Single live runs, not averages. Costs use the model's list price.
 
 ## 15. Deployment
 
-**Planned, not live yet.**
+**Live:** the [web app](https://twiggy-genie-liard-five.vercel.app) and the API at
+`https://twiggy-genie-api-zu55.onrender.com`, with MCP at `/mcp`.
 
 ```mermaid
 flowchart LR
     dev["Pull request"] --> ci["GitHub Actions<br/>tests, types, CodeQL, gitleaks"]
     ci --> main["main branch<br/>squash merge"]
-    main --> vercel["Vercel<br/>Next.js"]
+    main --> vercel["Vercel, Singapore<br/>Next.js"]
     main --> render["Render, Singapore<br/>FastAPI + MCP"]
     vercel --> render
     render --> neon[("Neon Postgres<br/>Singapore")]
     render --> gem[["Gemini API"]]
-    cron["Scheduled GitHub Action<br/>every 10 minutes"] -- "GET /healthz" --> render
+    cron["Scheduled GitHub Action"] -- "GET /healthz" --> render
 ```
 
-- The ping keeps Render's free server awake, and it runs one small query so Neon stays warm too.
-- Backend and database share a region, because a turn makes many small queries.
+- The ping wakes Render's free server, and it runs one small query so Neon wakes too. It's scheduled
+  every 10 minutes, but GitHub has been running it only every 4 to 8 hours, so it can't keep the
+  server awake by itself. That needs an outside pinger.
+- Website, backend and database are all in Singapore, because a turn makes many small queries.
 - Alembic migrations run on deploy. CI checks that they apply cleanly and match the models.
 - Login and signup limits use the address Cloudflare reports to Render, not `X-Forwarded-For`, which
   callers can fake. The website passes on its visitors' addresses and proves itself with a shared
