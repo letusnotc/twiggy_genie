@@ -6,6 +6,8 @@ Order food from any AI assistant over MCP. Three pieces:
 - **Twiggy MCP server**: remote Streamable HTTP at `/mcp`, bearer token per user
 - **Genie**: Twiggy's own web agent (Next.js UI, Gemini agent on the same MCP tools)
 
+How it is built and why: **[ARCHITECTURE.md](ARCHITECTURE.md)**.
+
 > Work in progress. Sections marked _TBD_ land with later milestones.
 
 ![Genie flow: sign up, ask for food, watch the tool calls and cart, confirm, track the order](docs/genie-flow.gif)
@@ -82,7 +84,7 @@ Real users: `POST /api/auth/signup` or `/api/auth/login` returns a session token
 - Token kinds: `session` (12 h, web), `mcp` (30 days), `eval` (24 h). Only a session can mint
   tokens or edit the profile, so a leaked MCP token can't escalate.
 - Every request resolves the user from the token; no endpoint accepts a user id.
-- Rate limits: signup 5/min, login 10/min, eval token 30/min, everything else 120/min per IP.
+- Rate limits: signup 5/min, login 10/min, eval token 30/min per IP; everything else 120/min per token.
 
 ## MCP server
 
