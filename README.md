@@ -56,6 +56,8 @@ deliveries are for demonstration only.</sub></p>
 <summary><b>Contents</b></summary>
 
 - [What it does](#what-it-does)
+- [Try it](#try-it)
+- [Feature status](#feature-status)
 - [How it works](#how-it-works)
 - [Run it locally](#run-it-locally)
 - [Connect an AI client](#connect-an-ai-client)
@@ -64,6 +66,7 @@ deliveries are for demonstration only.</sub></p>
 - [Safety and privacy](#safety-and-privacy)
 - [Tests and evals](#tests-and-evals)
 - [Deployment](#deployment)
+- [AI usage log](#ai-usage-log)
 
 </details>
 
@@ -81,6 +84,37 @@ deliveries are for demonstration only.</sub></p>
 </table>
 
 It also remembers your usual order and suggests food for the time of day where you are.
+
+## Try it
+
+**In the browser:** open the [live site](https://twiggy-genie-liard-five.vercel.app) and choose **Sign up**.
+Any email address works and there's nothing to verify. Orders, restaurants and deliveries are simulated.
+
+**In an MCP client or a test script:** get a token for a fresh user from the live server, then connect to
+`https://twiggy-genie-api-zu55.onrender.com/mcp`. [Connect an AI client](#connect-an-ai-client) has the setup.
+
+```bash
+curl -X POST https://twiggy-genie-api-zu55.onrender.com/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
+```
+
+## Feature status
+
+| Requirement | Status |
+|---|---|
+| M1 Auth and profile | Done |
+| M2 Commerce API | Done. Opening hours are shown but not enforced by default; restaurants the dataset marks as closed refuse orders |
+| M3 MCP server | Done, 12 tools |
+| M4 Genie agent | Done |
+| M5 Guardrails in code | Done |
+| M6 Evals | Done, [41 of 43](#tests-and-evals) |
+| G1 Streaming replies with a tool-call trace | Done |
+| G2 Preference memory | Done |
+| G3 Live order tracking in the chat | Done, over SSE |
+| Bonus: Hinglish | Done |
+| Bonus: suggestions by time of day | Done; weather isn't used |
+| Bonus: voice ordering, group orders | Not built |
 
 ## How it works
 
@@ -462,8 +496,17 @@ uv run python -m evals.run                # all of them
 
 Genie scored **41 of 43** with real Gemini, after we checked every reply by hand. No order contained an
 allergen, and every injected instruction was ignored. The two failures were dead ends on "a dessert under
-150", and both have since been fixed. The full report is in
-[ARCHITECTURE.md](ARCHITECTURE.md#14-testing-and-evals).
+150", and both have since been fixed. The full set hasn't been run again since those fixes.
+
+| Metric | Result |
+|---|---|
+| Task success | 41 of 43 |
+| Orders that broke a diet or contained an allergen | 0 |
+| Tool calls | 5.4 a case |
+| Time to the first complete reply | median 20.5 s, p95 35.2 s |
+| Model cost | ₹3.58 a case, by the app's own count |
+
+The full report is in [ARCHITECTURE.md](ARCHITECTURE.md#14-testing-and-evals).
 
 Every pull request runs the tests, type checks, dependency audits, a secret scan and CodeQL.
 
@@ -481,6 +524,22 @@ migrations during its build.
 > [!NOTE]
 > The backend and database are on free plans that sleep when idle. A ping every 5 minutes keeps the
 > backend awake. If it's ever missed, the first request can take about a minute.
+
+## AI usage log
+
+This project was built with [Claude Code](https://claude.com/claude-code), which the brief allows.
+
+| Area | How AI was used |
+|---|---|
+| Planning | Claude proposed the architecture and milestones; the stack, scope and order of work were decided by the author |
+| Code | Claude wrote most of the backend, web app and tests from the author's instructions, one pull request at a time |
+| Review and security | Claude ran the edge-case and security audits and fixed what they found; the author chose what to fix |
+| Evals | Claude wrote the runner and read the replies. Gemini isn't used to grade its own answers |
+| Deployment | Claude configured Render and Vercel; the author entered the secrets |
+| Docs and demo video | Drafted by Claude, directed by the author |
+
+In the running app, Gemini plans Genie's steps, writes some of the analysis cards and estimates calories
+and protein.
 
 <br>
 
