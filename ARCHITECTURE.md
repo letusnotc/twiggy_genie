@@ -468,7 +468,7 @@ suggests a dish we didn't offer, that card is left out.
 
 | Level | What it covers |
 |---|---|
-| Backend tests (200) | services, API, MCP, auth and the full agent loop on a real Postgres, in a throwaway schema |
+| Backend tests (201) | services, API, MCP, auth and the full agent loop on a real Postgres, in a throwaway schema |
 | Web tests (6) | stream parsing and chat events |
 | Evals (43 cases) | the dataset's 40 intents plus 3 of ours (two injections, one multi-turn edit), against the real model |
 
@@ -572,6 +572,9 @@ flowchart LR
 - The ping keeps Render's free server awake, and it runs one small query so Neon stays warm too.
 - Backend and database share a region, because a turn makes many small queries.
 - Alembic migrations run on deploy. CI checks that they apply cleanly and match the models.
+- Login and signup limits use the address Cloudflare reports to Render, not `X-Forwarded-For`, which
+  callers can fake. The website passes on its visitors' addresses and proves itself with a shared
+  secret (`WEB_PROXY_SECRET`).
 - API docs are off in production, and the app won't start there without a database URL.
 - Every response has a request id, which is also in the logs. Each Genie turn logs its model calls,
   tools, tokens and time.

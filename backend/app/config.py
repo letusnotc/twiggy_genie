@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     database_url: str = ""  # pooled: used by the app
     database_url_direct: str = ""  # direct: used by migrations
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
+    web_proxy_secret: str = ""  # shared with the website, which passes on its visitors' IPs
     max_body_bytes: int = 64 * 1024
     session_ttl_hours: int = 12
     mcp_token_ttl_days: int = 30

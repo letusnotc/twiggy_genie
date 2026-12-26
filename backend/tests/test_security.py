@@ -16,6 +16,7 @@ from app.agent import llm as llm_module
 from app.agent.budget import RESERVED_INPUT, Metered, OverBudget
 from app.config import get_settings
 from app.models import ApiToken, Conversation, LlmUsage, Order, User
+from app.security import limiter
 from tests.conftest import signup_payload
 from tests.test_agent import FakeLLM, Genie, call, say
 
@@ -62,6 +63,37 @@ def test_chunked_body_is_capped_too(client: TestClient) -> None:
         "/api/auth/login", content=iter([ok]), headers={"content-type": "application/json"}
     )
     assert small.status_code == 401  # read normally
+
+
+def _login_codes(client: TestClient, headers: list[dict[str, str]]) -> list[int]:
+    limiter.reset()
+    codes = []
+    for i, h in enumerate(headers):
+        body = {"email": f"nobody-{i}@example.com", "password": "wrong-password-1"}
+        codes.append(client.post("/api/auth/login", json=body, headers=h).status_code)
+    limiter.reset()
+    return codes
+
+
+def test_a_faked_ip_does_not_dodge_the_login_limit(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "web_proxy_secret", "s3cret")
+    ips = [f"203.0.113.{i}" for i in range(12)]
+    real = {"cf-connecting-ip": "198.51.100.7"}
+    blocked = [401] * 10 + [429] * 2
+    assert _login_codes(client, [real | {"x-forwarded-for": ip} for ip in ips]) == blocked
+    assert _login_codes(client, [real | {"x-visitor-ip": ip} for ip in ips]) == blocked
+    wrong = real | {"x-web-secret": "guess"}
+    assert _login_codes(client, [wrong | {"x-visitor-ip": ip} for ip in ips]) == blocked
+    # Our website proves itself, so each of its visitors gets their own limit.
+    web = real | {"x-web-secret": "s3cret"}
+    assert _login_codes(client, [web | {"x-visitor-ip": ip} for ip in ips]) == [401] * 12
+    assert _login_codes(client, [web | {"x-visitor-ip": ips[0]}] * 12) == blocked
+    # With no secret configured, an empty one proves nothing.
+    monkeypatch.setattr(get_settings(), "web_proxy_secret", "")
+    empty = real | {"x-web-secret": ""}
+    assert _login_codes(client, [empty | {"x-visitor-ip": ip} for ip in ips]) == blocked
 
 
 def test_failed_logins_lock_one_account_only(

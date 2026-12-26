@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import re
+import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 
@@ -12,6 +13,8 @@ from limits import parse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from starlette.middleware.base import BaseHTTPMiddleware
+
+from app.config import get_settings
 
 log = logging.getLogger("twiggy.http")
 
@@ -70,11 +73,25 @@ class HardeningMiddleware(BaseHTTPMiddleware):
 
 
 # shortcut: in-memory rate limits, per process; move to Redis if we run more than one instance.
-# Client IP comes from X-Forwarded-For only when uvicorn runs with --proxy-headers (Render).
+def client_ip(request: Request) -> str:
+    """The caller's IP address. Never X-Forwarded-For: callers can put anything in it.
+
+    Render is behind Cloudflare, which overwrites CF-Connecting-IP. On a host without Cloudflare
+    a caller could fake that header too. Logins from our website all come from its server, so it
+    passes the visitor's address on, with a secret to prove who is asking.
+    """
+    h, secret = request.headers, get_settings().web_proxy_secret
+    visitor = h.get("x-visitor-ip")
+    if secret and visitor:
+        if secrets.compare_digest(h.get("x-web-secret", "").encode(), secret.encode()):
+            return visitor
+    return h.get("cf-connecting-ip") or get_remote_address(request)
+
+
 def ip_key(request: Request) -> str:
     """For unauthenticated endpoints (signup, login, eval token): a made-up bearer header
     must not buy a fresh rate-limit bucket."""
-    return "ip:" + get_remote_address(request)
+    return "ip:" + client_ip(request)
 
 
 def _rate_key(request: Request) -> str:
