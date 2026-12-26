@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     llm_usd_per_m_input: float = 1.50
     llm_usd_per_m_output: float = 7.50
     usd_inr: float = 85.0
+    # Daily spending caps on the model; Genie stops for the day when one is reached.
+    llm_user_daily_inr: float = 60
+    llm_total_daily_inr: float = 300
 
     @field_validator("cors_origins", mode="before")
     @classmethod

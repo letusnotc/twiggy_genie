@@ -4,7 +4,7 @@ import { Suspense } from "react";
 
 import { AppShell } from "@/components/app-shell";
 import { Mascot } from "@/components/ds";
-import { ProfileForm } from "@/components/profile-form";
+import { PrivacySection, ProfileForm } from "@/components/profile-form";
 import { type User, backend, sessionToken } from "@/lib/backend";
 
 export const metadata: Metadata = { title: "Your profile · Twiggy" };
@@ -30,6 +30,9 @@ async function ProfileLoader() {
         <h1 className="font-display text-4xl font-black">Your profile</h1>
         <div className="mt-6 rounded-[var(--radius-card)] border-[3px] border-ink bg-cream-light p-6 shadow-[6px_6px_0_var(--color-ink)]">
           <ProfileForm user={user} />
+        </div>
+        <div className="mt-6 rounded-[var(--radius-card)] border-[3px] border-ink bg-cream-light p-6 shadow-[6px_6px_0_var(--color-ink)]">
+          <PrivacySection />
         </div>
       </div>
     </AppShell>

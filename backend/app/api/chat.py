@@ -19,8 +19,9 @@ from starlette.concurrency import run_in_threadpool
 
 from app import db as db_module
 from app.agent import llm as llm_module
+from app.agent.budget import Metered
 from app.agent.orchestrator import run_turn
-from app.auth import Principal, current_principal
+from app.auth import Principal, current_principal, genie_principal
 from app.db import get_db
 from app.models import Conversation
 from app.security import limiter
@@ -50,7 +51,7 @@ class ChatIn(BaseModel):
 async def chat(
     request: Request,
     body: ChatIn,
-    p: Principal = Depends(current_principal),
+    p: Principal = Depends(genie_principal),
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     db.close()  # auth is done: don't hold a connection for the whole Gemini turn
@@ -59,7 +60,7 @@ async def chat(
     # Resolve now: the stream runs after this handler returns.
     sessions = db_module.get_sessionmaker()
     try:
-        llm = llm_module.get_llm()
+        llm = Metered(llm_module.get_llm(), sessions, p.user.id)
     except RuntimeError:
         raise CommerceError(
             "genie_unavailable", "Genie isn't configured (no LLM key)", 503

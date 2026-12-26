@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useActionState } from "react";
 
-import { type FormState, updateProfile } from "@/app/actions";
-import { ALLERGENS, CITIES, DIETS, Field, input, label } from "@/components/auth-forms";
+import { type FormState, deleteAccount, updateProfile } from "@/app/actions";
+import { ALLERGENS, CITIES, DIETS, Field, PrivacyNote, input, label } from "@/components/auth-forms";
 import { Pill } from "@/components/ds";
 import type { User } from "@/lib/backend";
 
@@ -62,5 +62,24 @@ export function ProfileForm({ user }: { user: User }) {
         </Link>
       </div>
     </form>
+  );
+}
+
+export function PrivacySection() {
+  const [state, action, deleting] = useActionState<FormState, FormData>(deleteAccount, {});
+  return (
+    <section className="space-y-4">
+      <h2 className="font-display text-2xl font-black">Your data</h2>
+      <PrivacyNote />
+      <details open={state.error ? true : undefined}>
+        <summary className="cursor-pointer text-sm font-bold underline underline-offset-2">Delete my account</summary>
+        <form action={action} className="mt-3 space-y-4">
+          <p className="text-sm">This erases your profile, orders and chats for good. It can&apos;t be undone.</p>
+          <Field name="password" text="Your password" type="password" autoComplete="current-password" required />
+          {state.error && <p role="alert" className="text-sm font-bold text-[#b3261e]">{state.error}</p>}
+          <Pill disabled={deleting}>{deleting ? "Deleting…" : "Delete everything"}</Pill>
+        </form>
+      </details>
+    </section>
   );
 }

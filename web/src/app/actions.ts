@@ -67,6 +67,21 @@ export async function logout(): Promise<void> {
   redirect("/login");
 }
 
+export async function deleteAccount(_: FormState, form: FormData): Promise<FormState> {
+  const token = await sessionToken();
+  if (!token) redirect("/login");
+  const res = await backend("/api/me", {
+    method: "DELETE",
+    token,
+    body: JSON.stringify({ password: String(form.get("password") ?? "") }),
+  });
+  if (res.status === 401) redirect("/signout");
+  if (res.status === 429) return { error: "Too many attempts. Wait a minute and try again." };
+  if (!res.ok) return { error: errorMessage(await res.json().catch(() => null), "Couldn't delete your account") };
+  (await cookies()).delete(SESSION_COOKIE);
+  redirect("/");
+}
+
 export async function updateProfile(_: FormState, form: FormData): Promise<FormState> {
   const token = await sessionToken();
   if (!token) redirect("/login");

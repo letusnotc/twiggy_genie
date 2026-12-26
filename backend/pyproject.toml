@@ -9,6 +9,7 @@ dependencies = [
     "email-validator>=2.4.0",
     "fastapi>=0.168.3",
     "google-genai>=3.12.0",
+    "limits>=5.8.0",
     "mcp>=2.4.0",
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",

@@ -183,6 +183,22 @@ class UserOut(BaseModel):
     city: str
 
 
+class ProfileOut(BaseModel):
+    """What AI clients see over MCP: what ordering needs, not who the user is."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    diet: Diet
+    allergens: list[str]
+    city: str
+    budget: int
+    address: str
+
+
+class DeleteAccountIn(BaseModel):
+    password: str = Field(max_length=128)
+
+
 class TokenOut(BaseModel):
     token: str
     expires_at: datetime

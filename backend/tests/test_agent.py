@@ -17,7 +17,7 @@ from sqlalchemy.orm import sessionmaker
 from app.agent import llm as llm_module
 from app.agent.gate import is_hinglish, is_no, is_yes
 from app.agent.orchestrator import run_turn
-from app.agent.tools import strip_untrusted
+from app.agent.tools import for_model
 from app.config import get_settings
 
 Step = list[types.Part] | Callable[[list[types.Content]], list[types.Part]]
@@ -136,9 +136,9 @@ def test_no() -> None:
     assert is_no("No.") and is_no("nahi") and not is_no("no peanuts please")
 
 
-def test_strip_untrusted() -> None:
+def test_for_model_drops_untrusted_and_private() -> None:
     data = {"a": 1, "x_untrusted": "evil", "l": [{"b_untrusted": "evil", "c": 2}]}
-    assert strip_untrusted(data) == {"a": 1, "l": [{"c": 2}]}
+    assert for_model(data) == {"a": 1, "l": [{"c": 2}]}
 
 
 # ---- orchestrator --------------------------------------------------------------------------

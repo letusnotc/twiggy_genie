@@ -31,7 +31,7 @@ from app.commerce_schemas import (
     UsualOut,
 )
 from app.models import User
-from app.schemas import Allergens, UserOut
+from app.schemas import Allergens, ProfileOut
 from app.services import cart, catalog, orders
 from app.services.errors import CommerceError
 
@@ -76,9 +76,9 @@ def build_mcp(session_factory: Callable[[], SessionFactory]) -> MCPServer:
                 raise ToolError(f"{e.code}: {e.message}") from None
 
     @mcp.tool(annotations=READ)
-    def get_profile(ctx: Context) -> UserOut:
+    def get_profile(ctx: Context) -> ProfileOut:
         """The user's diet, allergens, city, default budget and delivery address."""
-        return run(ctx, lambda db, u: UserOut.model_validate(u))
+        return run(ctx, lambda db, u: ProfileOut.model_validate(u))
 
     @mcp.tool(annotations=READ)
     def search_restaurants(

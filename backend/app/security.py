@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
+from limits import parse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -39,10 +40,12 @@ class HardeningMiddleware(BaseHTTPMiddleware):
         rid = incoming if _SAFE_ID.match(incoming) else uuid.uuid4().hex
         request.state.request_id = rid
 
-        # shortcut: checks Content-Length only; chunked bodies pass. Cap at the proxy if abused.
-        length = request.headers.get("content-length")
-        if length is not None and (not length.isdigit() or int(length) > self.max_body_bytes):
+        if await self._too_large(request):
             response: Response = JSONResponse({"detail": "request body too large"}, 413)
+        elif _over_general_limit(request):
+            response = JSONResponse(
+                {"detail": "too many requests"}, 429, headers={"Retry-After": "60"}
+            )
         else:
             response = await call_next(request)
 
@@ -50,6 +53,20 @@ class HardeningMiddleware(BaseHTTPMiddleware):
         response.headers["X-Request-ID"] = rid
         log.info("%s %s %s rid=%s", request.method, request.url.path, response.status_code, rid)
         return response
+
+    async def _too_large(self, request: Request) -> bool:
+        length = request.headers.get("content-length")
+        if length is not None:
+            return not length.isdigit() or int(length) > self.max_body_bytes
+        if "transfer-encoding" not in request.headers:
+            return False
+        body = b""  # chunked: no declared size, so count while reading
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > self.max_body_bytes:
+                return True
+        request._body = body  # what request.body() does; the app then reads it from here
+        return False
 
 
 # shortcut: in-memory rate limits, per process; move to Redis if we run more than one instance.
@@ -69,4 +86,30 @@ def _rate_key(request: Request) -> str:
     return ip_key(request)
 
 
-limiter = Limiter(key_func=_rate_key, default_limits=["120/minute"])
+limiter = Limiter(key_func=_rate_key)  # for the stricter limits on single endpoints
+
+# On every request. Not slowapi's middleware: it can't see routes added with include_router
+# (or the mounted /mcp) and lets them all through without a word.
+GENERAL = parse("120/minute")
+MCP = parse("300/minute")  # one Genie turn makes a dozen or so MCP requests
+
+
+def _over_general_limit(request: Request) -> bool:
+    limit = MCP if request.url.path.startswith("/mcp") else GENERAL
+    return limiter.enabled and not limiter.limiter.hit(limit, "all", _rate_key(request))
+
+
+# Per account, on top of the per-IP limit: guessing one password from many addresses.
+FAILED_LOGINS = parse("20/hour")
+
+
+def _account_key(email: str) -> str:
+    return hashlib.sha256(email.encode()).hexdigest()
+
+
+def login_blocked(email: str) -> bool:
+    return not limiter.limiter.test(FAILED_LOGINS, "login", _account_key(email))
+
+
+def failed_login(email: str) -> None:
+    limiter.limiter.hit(FAILED_LOGINS, "login", _account_key(email))

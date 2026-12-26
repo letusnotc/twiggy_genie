@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.auth import (
@@ -14,9 +14,10 @@ from app.auth import (
 )
 from app.config import get_settings
 from app.db import get_db
-from app.models import User
+from app.models import ApiToken, User
 from app.schemas import (
     CITY_CENTERS,
+    DeleteAccountIn,
     LoginIn,
     ProfilePatch,
     SessionOut,
@@ -25,7 +26,7 @@ from app.schemas import (
     UserOut,
     check_address,
 )
-from app.security import ip_key, limiter
+from app.security import failed_login, ip_key, limiter, login_blocked
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
@@ -60,8 +61,12 @@ def signup(request: Request, body: SignupIn, db: Session = Depends(get_db)) -> S
 @router.post("/auth/login")
 @limiter.limit("10/minute", key_func=ip_key)
 def login(request: Request, body: LoginIn, db: Session = Depends(get_db)) -> SessionOut:
-    user = db.scalar(select(User).where(User.email == body.email.lower()))
+    email = body.email.lower()
+    if login_blocked(email):
+        raise HTTPException(429, "too many failed logins for this account; try again later")
+    user = db.scalar(select(User).where(User.email == email))
     if not verify_password(user.password_hash if user else None, body.password) or user is None:
+        failed_login(email)
         raise HTTPException(401, "wrong email or password")
     return _session(db, user)
 
@@ -106,3 +111,33 @@ def create_mcp_token(
     raw, exp = issue_token(db, p.user.id, "mcp", timedelta(days=get_settings().mcp_token_ttl_days))
     db.commit()
     return TokenOut(token=raw, expires_at=exp)
+
+
+@router.delete("/me/mcp-tokens", status_code=204)
+def revoke_mcp_tokens(
+    p: Principal = Depends(require_session), db: Session = Depends(get_db)
+) -> Response:
+    """Cut off every AI client at once, e.g. after a token leaked."""
+    db.execute(
+        update(ApiToken)
+        .where(ApiToken.user_id == p.user.id, ApiToken.kind == "mcp", ApiToken.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+    )
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.delete("/me", status_code=204)
+@limiter.limit("5/minute")
+def delete_me(
+    request: Request,
+    body: DeleteAccountIn,
+    p: Principal = Depends(require_session),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Erase the account with its tokens, cart, orders and chats. Asks for the password again."""
+    if not verify_password(p.user.password_hash, body.password):
+        raise HTTPException(403, "wrong password")
+    db.execute(delete(User).where(User.id == p.user.id))  # the rest goes by ON DELETE CASCADE
+    db.commit()
+    return Response(status_code=204)

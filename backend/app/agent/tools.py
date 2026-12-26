@@ -2,7 +2,8 @@
 
 The model never sees `place_order` (ordering is done by the orchestrator after a real "yes"),
 and never sees restaurant-supplied text (fields ending in `_untrusted`): it doesn't need them,
-and removing them is the strongest defence against injected instructions.
+and removing them is the strongest defence against injected instructions. The delivery address
+and confirmation id are held back too: it can do its job without them.
 """
 
 from collections.abc import AsyncIterator
@@ -31,12 +32,19 @@ ASK_USER = types.FunctionDeclaration(
 )
 
 
-def strip_untrusted(value: Any) -> Any:
-    """Drop every `*_untrusted` key, recursively."""
+PRIVATE = {"address", "deliver_to", "confirmation_id"}
+
+
+def for_model(value: Any) -> Any:
+    """Drop every `*_untrusted` and private key, recursively."""
     if isinstance(value, dict):
-        return {k: strip_untrusted(v) for k, v in value.items() if not k.endswith("_untrusted")}
+        return {
+            k: for_model(v)
+            for k, v in value.items()
+            if not k.endswith("_untrusted") and k not in PRIVATE
+        }
     if isinstance(value, list):
-        return [strip_untrusted(v) for v in value]
+        return [for_model(v) for v in value]
     return value
 
 
