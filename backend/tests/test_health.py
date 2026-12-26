@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings, get_settings
+from app.main import create_app
 
 
 def test_healthz_ok_with_security_headers(client: TestClient) -> None:
@@ -11,6 +12,18 @@ def test_healthz_ok_with_security_headers(client: TestClient) -> None:
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["x-frame-options"] == "DENY"
     assert len(r.headers["x-request-id"]) == 32
+
+
+def test_livez_never_touches_the_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_db() -> None:
+        raise AssertionError("used the database")
+
+    monkeypatch.setattr("app.db.get_sessionmaker", no_db)
+    c = TestClient(create_app())
+    assert c.get("/livez").json() == {"status": "ok"}
+    assert c.head("/livez").status_code == 200  # UptimeRobot may send HEAD
+    with pytest.raises(AssertionError):
+        c.get("/healthz")
 
 
 def test_request_id_echoed_only_when_safe(client: TestClient) -> None:
