@@ -26,7 +26,14 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.agent.budget import OverBudget, cost_inr
-from app.agent.gate import is_hinglish, is_no, is_question, is_yes, loosens_limit
+from app.agent.gate import (
+    is_hinglish,
+    is_no,
+    is_question,
+    is_yes,
+    loosens_limit,
+    stated_limit,
+)
 from app.agent.llm import LLM
 from app.agent.prompts import PROMPT_VERSION, SYSTEM_PROMPT
 from app.agent.tools import (
@@ -176,6 +183,8 @@ async def run_turn(
         t.transcript.append({"type": "user", "text": message})
         if (hinglish := is_hinglish(message)) is not None:
             t.constraints["hinglish"] = hinglish
+        if limit := stated_limit(message):
+            t.constraints["max_total"] = limit
     try:
         async with connect(get_settings().mcp_url, bearer) as tools:
             if t.pending and (action == "confirm" or (message and is_yes(message))):
@@ -441,8 +450,14 @@ async def _needs_confirmation(
     return None, None
 
 
-def _config(tools: TwiggyTools, time_zone: str | None) -> types.GenerateContentConfig:
+def _config(
+    tools: TwiggyTools, time_zone: str | None, hinglish: bool
+) -> types.GenerateContentConfig:
     prompt = SYSTEM_PROMPT
+    if not hinglish:  # short messages ("something nice") sometimes got Hinglish replies
+        prompt += (
+            "\n## Language now\nReply in English unless the user writes in another language.\n"
+        )
     if time_zone:
         now = local_now(time_zone)
         prompt += (
@@ -463,9 +478,17 @@ def _config(tools: TwiggyTools, time_zone: str | None) -> types.GenerateContentC
 async def _agent_loop(
     t: Turn, tools: TwiggyTools, llm: LLM, time_zone: str | None
 ) -> AsyncIterator[Event]:
-    config = _config(tools, time_zone)
+    config = _config(tools, time_zone, bool(t.constraints.get("hinglish")))
     allowed = {d.name for d in tools.declarations}
-    for _ in range(get_settings().agent_max_steps):
+    steps = get_settings().agent_max_steps
+    for step in range(1, steps + 1):
+        if step == steps:  # out of steps: end with an offer or a preview, not an apology
+            config.tool_config = types.ToolConfig(
+                function_calling_config=types.FunctionCallingConfig(
+                    mode=types.FunctionCallingConfigMode.ANY,
+                    allowed_function_names=["ask_user", "preview_order"],
+                )
+            )
         t.model_calls += 1
         parts: list[types.Part] = []
         usage = None

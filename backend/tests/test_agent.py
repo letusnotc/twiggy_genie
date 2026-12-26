@@ -261,6 +261,26 @@ async def test_step_budget(server: str, engine: Engine, monkeypatch: pytest.Monk
 
 
 @pytest.mark.anyio
+async def test_last_step_must_end_with_an_offer_or_a_preview(
+    server: str, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "agent_max_steps", 2)
+    forced: list[Any] = []
+
+    class Peek(FakeLLM):
+        async def stream(self, contents: Any, config: Any) -> AsyncIterator[Any]:
+            c = config.tool_config
+            forced.append(c and c.function_calling_config.allowed_function_names)
+            async for chunk in super().stream(contents, config):
+                yield chunk
+
+    g = Genie(server, engine)
+    offer = call("ask_user", question="Nothing under ₹150. Rasmalai at ₹180?")
+    ev = await g.say(Peek(call("view_cart"), offer), "a dessert under 150")
+    assert forced == [None, ["ask_user", "preview_order"]] and "Rasmalai" in last_text(ev)
+
+
+@pytest.mark.anyio
 async def test_stats_report_tokens_and_cost(server: str, engine: Engine) -> None:
     g = Genie(server, engine)
     ev = await g.say(FakeLLM(say("Hi!")), "hello")

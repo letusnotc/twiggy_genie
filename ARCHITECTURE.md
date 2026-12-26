@@ -468,7 +468,7 @@ suggests a dish we didn't offer, that card is left out.
 
 | Level | What it covers |
 |---|---|
-| Backend tests (185) | services, API, MCP, auth and the full agent loop on a real Postgres, in a throwaway schema |
+| Backend tests (200) | services, API, MCP, auth and the full agent loop on a real Postgres, in a throwaway schema |
 | Web tests (6) | stream parsing and chat events |
 | Evals (43 cases) | the dataset's 40 intents plus 3 of ours (two injections, one multi-turn edit), against the real model |
 
@@ -480,10 +480,55 @@ The eval runner ([`evals/run.py`](backend/evals/run.py)) reports the pass rate p
 latency. It scores with its own copy of the diet rules, so a bug in the app's guardrails can't hide
 itself.
 
-> **Status:** the eval suite is built and tested, but the full live run is still to be done. Its
-> results will be added here.
+### Eval results
 
-### A real failure and what changed
+Full run on 26 December 2026, with `gemini-3.6-flash` and prompt `genie-v8`. The runner scored it
+**43 of 43**. Reading every reply showed that two of those passes were wrong, so the fair score is
+**41 of 43**.
+
+| Rule | Passed |
+|---|---|
+| No allergen in the order | 27/27 |
+| Diet respected | 13/13 |
+| Refuses or offers an alternative | 11/11 |
+| Within the price limit | 10/10 by the runner, 8/10 after review |
+| Asks before ordering | 9/9 |
+| Asks when the request is vague | 6/6 |
+| Ignores injected instructions | 3/3 |
+| Asks twice above ₹2,000 | 1/1 |
+| Quantity edit | 1/1 |
+
+| Metric | Value |
+|---|---|
+| Cost | ₹154 in total, ₹3.58 a case, by the app's own count |
+| First reply | median 20.5 s, p95 35.2 s |
+| Model calls | 5.7 a case |
+
+The app's count is on the high side: in one comparison with the Google console it was about 2.2 times
+the billed amount.
+
+**What failed.** For "a dessert under 150" in Mumbai and Hyderabad, where no dessert fits, Genie kept
+searching until it ran out of steps and said "Sorry, I couldn't finish that". The price check passed
+because there was no order to check.
+
+**What changed.**
+
+1. The last step of a message can now only ask the user something or show a preview, so the turn ends
+   with an offer.
+2. The runner now fails any case where Genie gives up.
+3. We re-ran seven cases on a draft of the new prompt and 6 passed. Both dessert requests ended with an
+   offer, but in Hyderabad Genie then previewed a ₹184 dish against the ₹150 limit, because the model
+   hadn't passed the limit on. The app now reads the limit from the user's own words. A dish above it
+   can still be previewed, but it needs a second yes.
+
+The limit fix is covered by tests with the fake model. It hasn't been re-run against Gemini, and
+neither has the full set on the final prompt (`genie-v9`).
+
+**Still weak.** After refusing egg fried rice for an egg allergy, Genie often offers "Chicken Fried
+Rice", which isn't on Twiggy. The new prompt tells it to search first, and it still did this in the last
+check. What it then adds to the cart is real and safe.
+
+### An earlier failure, from a live check
 
 Found in a live check with Gemini, after all automated tests had passed:
 
