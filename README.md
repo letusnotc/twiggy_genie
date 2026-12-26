@@ -459,8 +459,9 @@ uv run python -m evals.run --ids 1,5,E1   # a few cases
 uv run python -m evals.run                # all of them
 ```
 
-The first full run scored 43 of 43 cases, but reading the replies turned up two dead ends the scoring had
-missed. The results, the fixes and what's still weak are in
+Genie scored **41 of 43** with real Gemini, after we checked every reply by hand. No order contained an
+allergen, and every injected instruction was ignored. The two failures were dead ends on "a dessert under
+150", and both have since been fixed. The full report is in
 [ARCHITECTURE.md](ARCHITECTURE.md#14-testing-and-evals).
 
 Every pull request runs the tests, type checks, dependency audits, a secret scan and CodeQL.
