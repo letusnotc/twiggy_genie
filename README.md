@@ -17,6 +17,7 @@ Say what you want in English or Hinglish. Genie does the rest, and stops for you
 </p>
 
 <p>
+<a href="https://twiggy-genie-liard-five.vercel.app"><b>Try it live</b></a> &nbsp;|&nbsp;
 <a href="https://drive.google.com/file/d/1CXIO-zGWiIwhlSQuB9kvl3gkFKOawQzi/view?usp=sharing"><b>Watch the demo</b></a> &nbsp;|&nbsp;
 <a href="#run-it-locally"><b>Run it locally</b></a> &nbsp;|&nbsp;
 <a href="#connect-an-ai-client"><b>Connect an AI client</b></a> &nbsp;|&nbsp;
@@ -468,11 +469,18 @@ Every pull request runs the tests, type checks, dependency audits, a secret scan
 
 ## Deployment
 
-> [!NOTE]
-> Not live yet.
+| Part | Where | Address |
+|---|---|---|
+| Web app | Vercel, Singapore | https://twiggy-genie-liard-five.vercel.app |
+| API and MCP server | Render, Singapore | https://twiggy-genie-api-zu55.onrender.com (MCP at `/mcp`) |
+| Database | Neon Postgres, Singapore | private |
 
-The plan is Render for the backend, Vercel for the web app and Neon for Postgres. A
-scheduled GitHub Action will call `/healthz` every 10 minutes to keep the free Render server awake.
+Merging to `main` deploys both. Render waits for the GitHub checks to pass and applies database
+migrations during its build.
+
+> [!NOTE]
+> The backend is on a free plan that sleeps when nobody uses it, so the first request after a break can
+> take about a minute.
 
 <br>
 
