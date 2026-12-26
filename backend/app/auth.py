@@ -81,6 +81,13 @@ def current_principal(request: Request, db: Session = Depends(get_db)) -> Princi
     return principal
 
 
+def genie_principal(principal: Principal = Depends(current_principal)) -> Principal:
+    # An MCP token is for a user's own AI client. A leaked one can't spend our model budget.
+    if principal.token.kind == "mcp":
+        raise HTTPException(403, "MCP tokens can't chat with Genie; use the tools at /mcp")
+    return principal
+
+
 def require_session(principal: Principal = Depends(current_principal)) -> Principal:
     # MCP/eval tokens can't mint more tokens or change the account: a leaked one stays contained.
     if principal.token.kind != "session":

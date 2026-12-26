@@ -176,6 +176,12 @@ erDiagram
         datetime placed_at
         datetime cancelled_at
     }
+    LLM_USAGE {
+        date day PK
+        uuid user_id PK "kept after deletion"
+        bigint input_tokens
+        bigint output_tokens
+    }
     CONVERSATIONS {
         uuid id PK
         jsonb history "what the model sees"
@@ -362,16 +368,42 @@ flowchart LR
   hold even if something gets through.
 - **Passwords and tokens.** Passwords use argon2id. Tokens are 256 random bits and only their
   SHA-256 is stored. They expire after 12 hours (web session), 30 days (MCP) or 24 hours (eval).
-- **Contained leaks.** MCP and eval tokens can't create tokens or edit the profile.
+- **Contained leaks.** MCP and eval tokens can't create tokens or edit the profile. An MCP token
+  can't chat with Genie either, so a leaked one can't spend our model budget, and
+  `DELETE /api/me/mcp-tokens` cuts them all off.
 - **Other people's data.** Another user's order or chat returns `404`, so ids can't be probed.
 - **Browser.** The token sits in an httpOnly cookie that JavaScript can't read. The web app forwards
   only a short list of API routes and refuses writes from other origins.
-- **Limits per minute.** 120 requests and 20 chat messages per token; 10 logins, 5 signups and 30
-  eval tokens per IP address.
+- **Spending cap.** Accounts and eval tokens are free to create, so rate limits alone can't protect
+  the Gemini bill. Every model call goes through [`budget.py`](backend/app/agent/budget.py), which
+  stops Genie for the day at ₹60 per user or ₹300 in total. Tokens are booked before the call, so
+  parallel calls and people who hang up early still count.
+- **Limits per minute.** Per token: 120 API requests, 300 MCP requests, 20 chat messages. Per IP
+  address: 10 logins, 5 signups, 30 eval tokens. An account also locks for an hour after 20 failed
+  logins, wherever they came from.
 - **Privacy.** For the analysis cards, Gemini gets totals and dish names: no name, address or email.
-  In chat, `get_profile` gives Gemini the whole profile, including name, email and address. It
-  only needs the food preferences, so the rest should be removed.
-- **Secrets** live in environment variables. gitleaks scans every pull request.
+  In chat it gets the user's messages, food preferences, city, budget and orders. Code removes the
+  address and confirmation id from tool results and from the saved history, and MCP's `get_profile`
+  never includes the name or email. The sign-up and profile pages say this in plain words.
+- **Right to be forgotten.** "Delete my account" asks for the password, then erases the profile,
+  tokens, cart, orders and chats.
+- **Secrets** live in environment variables. gitleaks scans every pull request, and CI actions are
+  pinned to exact commits.
+
+### Against the OWASP Top 10 for LLM applications (2025)
+
+| Risk | What we do |
+|---|---|
+| LLM01 Prompt injection | untrusted text is removed before the model; guardrails don't depend on the prompt |
+| LLM02 Sensitive information disclosure | no name, email, address or confirmation id reaches the model |
+| LLM03 Supply chain | locked dependencies, pip-audit, npm audit, Dependabot, pinned CI actions |
+| LLM04 Data and model poisoning | nothing is trained or fine-tuned; the dataset is fixed |
+| LLM05 Improper output handling | replies are shown as text, never as HTML; tool arguments are validated; story replies must match a schema |
+| LLM06 Excessive agency | no `place_order` tool; destructive calls wait for the user's yes; at most 8 model calls a message |
+| LLM07 System prompt leakage | the prompt holds no secrets and is public in this repo |
+| LLM08 Vector and embedding weaknesses | not used |
+| LLM09 Misinformation | prices, ETAs and totals come from the database; estimates are labelled |
+| LLM10 Unbounded consumption | spending cap, rate limits, body and output size limits |
 
 ## 11. Live order tracking
 
@@ -436,7 +468,7 @@ suggests a dish we didn't offer, that card is left out.
 
 | Level | What it covers |
 |---|---|
-| Backend tests (172) | services, API, MCP, auth and the full agent loop on a real Postgres, in a throwaway schema |
+| Backend tests (183) | services, API, MCP, auth and the full agent loop on a real Postgres, in a throwaway schema |
 | Web tests (6) | stream parsing and chat events |
 | Evals (43 cases) | the dataset's 40 intents plus 3 of ours (two injections, one multi-turn edit), against the real model |
 
@@ -506,6 +538,9 @@ flowchart LR
 | Genie calls its own `/mcp` over HTTP | the same path and rules as every client | a little extra time per tool call | if tool latency starts to matter |
 | Strict list of yes phrases | never orders by mistake | an unusual yes needs repeating | add phrases as we see them |
 | Rate limits and analysis cache in memory | no Redis to run | reset on restart, not shared | with a second server |
+| One daily spending cap for everyone | the bill has a ceiling | someone could use it up and stop Genie for others until 5:30 am IST | with paying users |
+| Script rules allow inline code (CSP) | pages can be prerendered | weaker protection if HTML injection were ever possible | if we show user HTML |
+| Chats are kept until the account is deleted | reload and continue any time | old data stays | add an expiry job after launch |
 | Straight-line distance for ETA | no maps API | less accurate | if real riders are involved |
 | Opening hours shown but not enforced | tests work at any hour | orders outside listed hours | set `ENFORCE_OPEN_HOURS=true` |
 | One database for development and production | simple for a hackathon | a mistake in development could affect real data | before real users |

@@ -84,7 +84,12 @@ Real users: `POST /api/auth/signup` or `/api/auth/login` returns a session token
 - Token kinds: `session` (12 h, web), `mcp` (30 days), `eval` (24 h). Only a session can mint
   tokens or edit the profile, so a leaked MCP token can't escalate.
 - Every request resolves the user from the token; no endpoint accepts a user id.
-- Rate limits: signup 5/min, login 10/min, eval token 30/min per IP; everything else 120/min per token.
+- Rate limits: signup 5/min, login 10/min, eval token 30/min per IP; 20 failed logins/hour
+  per account; per token 20 chats/min, 300 MCP requests/min and 120/min for the rest.
+- Spending cap: Genie stops for the day at `LLM_USER_DAILY_INR` (60) per user or
+  `LLM_TOTAL_DAILY_INR` (300) in total.
+- `DELETE /api/me/mcp-tokens` revokes every MCP token; `DELETE /api/me` with `{password}` erases
+  the account and everything in it.
 
 ## MCP server
 
@@ -135,7 +140,7 @@ Claude Desktop (`claude_desktop_config.json`, via the `mcp-remote` bridge):
 
 ## Genie agent
 
-`POST /api/chat` (bearer token) runs one Genie turn and streams Server-Sent Events:
+`POST /api/chat` (session or eval token, not an MCP token) runs one Genie turn and streams Server-Sent Events:
 `conversation`, `text_delta`, `text`, `tool_call`, `tool_result`, `cart`, `clarify`,
 `preview`, `order`, `error`, `done` (with model calls, tool calls, tokens, cost in ₹, latency).
 Body: `{conversation_id?, message}` or `{conversation_id, action: "confirm" | "cancel"}`.
@@ -153,8 +158,8 @@ Body: `{conversation_id?, message}` or `{conversation_id, action: "confirm" | "c
 - **Ask vs act**: the prompt tells the model to act on any concrete anchor (dish, cuisine,
   taste, price, time) and to call `ask_user` with one question only when there's nothing to go
   on. `ask_user` ends the turn in code, so it can't ask several questions in a row.
-- **Injection**: restaurant-supplied text (`*_untrusted` fields) is stripped before tool
-  results reach the model, and the server-side guardrails still apply whatever the model does.
+- **Injection and privacy**: restaurant-supplied text (`*_untrusted` fields), the delivery address
+  and the confirmation id are stripped before tool results reach the model, and the server-side guardrails still apply whatever the model does.
 - **Limits**: at most `AGENT_MAX_STEPS` (8) model calls per message; 20 chat requests per
   minute per token; messages up to 2,000 characters; conversations keep the last 60 turns.
 - **Readable trace**: every `tool_result` carries a one-line `summary` ("Searched for paneer,

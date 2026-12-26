@@ -25,6 +25,7 @@ from google.genai import types
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.agent.budget import OverBudget, cost_inr
 from app.agent.gate import is_hinglish, is_no, is_question, is_yes
 from app.agent.llm import LLM
 from app.agent.prompts import PROMPT_VERSION, SYSTEM_PROMPT
@@ -33,7 +34,7 @@ from app.agent.tools import (
     ToolResult,
     TwiggyTools,
     connect,
-    strip_untrusted,
+    for_model,
 )
 from app.agent.trace import describe
 from app.config import get_settings
@@ -73,8 +74,10 @@ class Turn:
         """The app's own sentences, in the language the user writes in."""
         return hinglish if self.constraints.get("hinglish") else english
 
-    def say(self, text: str) -> Event:
-        self.history.append(types.Content(role="model", parts=[types.Part(text=text)]))
+    def say(self, text: str, for_history: str | None = None) -> Event:
+        """`for_history` is what the model will see instead, when the text has private details."""
+        part = types.Part(text=for_history or text)
+        self.history.append(types.Content(role="model", parts=[part]))
         return {"type": "text", "text": text}
 
     def show(self, e: Event) -> Event:
@@ -91,17 +94,13 @@ class Turn:
         return e
 
     def stats(self) -> dict[str, Any]:
-        s = get_settings()
-        usd = (
-            self.input_tokens * s.llm_usd_per_m_input + self.output_tokens * s.llm_usd_per_m_output
-        ) / 1e6
         return {
             "model_calls": self.model_calls,
             "tool_calls": len(self.tool_calls),
             "tools": self.tool_calls,
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
-            "cost_inr": round(usd * s.usd_inr, 4),
+            "cost_inr": round(cost_inr(self.input_tokens, self.output_tokens), 4),
             "latency_ms": round((time.monotonic() - self.started) * 1000),
             "clarified": self.clarified,
             "prompt_version": PROMPT_VERSION,
@@ -213,6 +212,14 @@ async def run_turn(
                         )
                     )
                 )
+    except OverBudget:
+        message = t.tr(
+            "Genie has reached today's chat limit. Please try again tomorrow.",
+            "Genie ki aaj ki chat limit poori ho gayi. Kal phir try karein.",
+        )
+        yield {"type": "error", "message": message}
+        yield {"type": "done", "stats": t.stats()}
+        return
     except Exception:
         # Don't persist a half-finished turn (it could leave a tool call without a response).
         log.exception("genie turn failed conv=%s", t.conversation_id)
@@ -249,7 +256,7 @@ async def _preview_again(t: Turn, tools: TwiggyTools) -> AsyncIterator[Event]:
     if r.ok:
         t.pending = _pending_order(r.data)
         yield {"type": "preview", "preview": r.data}
-        yield t.say(_preview_text(t, r.data))
+        yield _say_preview(t, r.data)
 
 
 def _pending_order(preview: dict[str, Any]) -> dict[str, Any]:
@@ -441,6 +448,7 @@ def _config(tools: TwiggyTools, time_zone: str | None) -> types.GenerateContentC
     return types.GenerateContentConfig(
         system_instruction=prompt,
         tools=[types.Tool(function_declarations=tools.declarations)],
+        max_output_tokens=4096,  # thinking included; replies are a few sentences
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         thinking_config=types.ThinkingConfig(
             thinking_level=types.ThinkingLevel(get_settings().gemini_thinking_level)
@@ -486,6 +494,7 @@ async def _agent_loop(
 
         responses: list[types.Part] = []
         closing: str | None = None
+        previewed: dict[str, Any] | None = None
         result: dict[str, Any]
         for fc in calls:
             name = fc.name or ""
@@ -510,7 +519,7 @@ async def _agent_loop(
                 yield _result_event(name, args, done)
                 if done.ok and name in CART_TOOLS:
                     yield {"type": "cart", "cart": done.data}
-                result = strip_untrusted(done.data) if done.ok else done.data
+                result = for_model(done.data) if done.ok else done.data
             elif name == "ask_user":
                 t.clarified = True
                 closing = str(args.get("question", "")).strip() or t.tr(
@@ -529,8 +538,8 @@ async def _agent_loop(
                 if r.ok and name == "preview_order":
                     t.pending = _pending_order(r.data)
                     yield {"type": "preview", "preview": r.data}
-                    closing = _preview_text(t, r.data)
-                result = strip_untrusted(r.data) if r.ok else r.data
+                    closing, previewed = _preview_text(t, r.data), r.data
+                result = for_model(r.data) if r.ok else r.data
             responses.append(
                 types.Part(
                     function_response=types.FunctionResponse(id=fc.id, name=name, response=result)
@@ -538,7 +547,7 @@ async def _agent_loop(
             )
         t.history.append(types.Content(role="user", parts=responses))
         if closing is not None:  # a question or a preview: the user speaks next
-            yield t.say(closing)
+            yield _say_preview(t, previewed) if previewed else t.say(closing)
             return
 
     yield t.say(
@@ -547,6 +556,11 @@ async def _agent_loop(
             "Sorry, yeh poora nahi ho paya. Thoda alag tarah se bolenge?",
         )
     )
+
+
+def _say_preview(t: Turn, p: dict[str, Any]) -> Event:
+    """Shows the delivery address to the user; the model's history gets the text without it."""
+    return t.say(_preview_text(t, p), _preview_text(t, {**p, "deliver_to": ""}))
 
 
 def _preview_text(t: Turn, p: dict[str, Any]) -> str:

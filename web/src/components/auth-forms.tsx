@@ -35,6 +35,15 @@ export function Field({ name, text, ...p }: { name: string; text: string } & Rea
   );
 }
 
+export function PrivacyNote() {
+  return (
+    <p className="text-xs">
+      Genie runs on Google Gemini. It gets your messages, orders, diet, allergies, city and budget, but not your name,
+      email or address unless you type them in the chat.
+    </p>
+  );
+}
+
 export function AuthForms() {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [loginState, loginAction, loggingIn] = useActionState<FormState, FormData>(login, {});
@@ -106,6 +115,7 @@ export function AuthForms() {
           </fieldset>
           <Field name="address" text="Delivery address" autoComplete="street-address" maxLength={300} defaultValue={v(sv, "address")} />
           {error && <p role="alert" className="text-sm font-bold text-[#b3261e]">{error}</p>}
+          <PrivacyNote />
           <Pill variant="grove" disabled={signingUp} className="w-full">
             {signingUp ? "Creating account…" : "Create account"}
           </Pill>

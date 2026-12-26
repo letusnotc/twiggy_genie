@@ -10,8 +10,9 @@ from starlette.concurrency import run_in_threadpool
 
 from app import db as db_module
 from app.agent import llm as llm_module
+from app.agent.budget import Metered
 from app.agent.story import write_story
-from app.auth import Principal, current_principal
+from app.auth import Principal, current_principal, genie_principal
 from app.commerce_schemas import InsightsOut, PickOut, StoryOut, SuggestionsOut
 from app.db import get_db
 from app.security import limiter
@@ -52,7 +53,7 @@ def get_insights(
 async def get_story(
     request: Request,
     time_zone: TimeZone = None,
-    p: Principal = Depends(current_principal),
+    p: Principal = Depends(genie_principal),
     db: Session = Depends(get_db),
 ) -> StoryOut:
     db.close()  # don't hold a connection during the Gemini call
@@ -69,7 +70,7 @@ async def get_story(
     if (hit := _stories.get(u.id)) and hit[0] == key:
         return hit[1]
     try:
-        story = await write_story(llm_module.get_llm(), stats, not_tried)
+        story = await write_story(Metered(llm_module.get_llm(), sessions, u.id), stats, not_tried)
     except Exception:
         log.exception("story failed")
         raise CommerceError(
