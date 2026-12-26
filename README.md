@@ -1,238 +1,351 @@
 # Twiggy Genie
 
-Order food from any AI assistant over MCP. Three pieces:
+Twiggy is a food delivery app you talk to. Tell its agent, Genie, "something spicy with paneer under
+₹300" and it finds a dish that fits your diet, allergies and budget, builds the cart and shows you
+the total. It orders only after you say yes.
 
-- **Twiggy Commerce API**: restaurants, menus, carts, orders, order-status simulator (FastAPI + Postgres)
-- **Twiggy MCP server**: remote Streamable HTTP at `/mcp`, bearer token per user
-- **Genie**: Twiggy's own web agent (Next.js UI, Gemini agent on the same MCP tools)
-
-How it is built and why: **[ARCHITECTURE.md](ARCHITECTURE.md)**.
-
-> Work in progress. Sections marked _TBD_ land with later milestones.
+You can use Genie on the web, or connect your own AI assistant to the same tools over
+[MCP](https://modelcontextprotocol.io).
 
 ![Genie flow: sign up, ask for food, watch the tool calls and cart, confirm, track the order](docs/genie-flow.gif)
 
-_A live run: Genie searches, builds the cart and previews the order; the order is placed only after "Yes", by code rather than the model._
+**Contents:** [What it does](#what-it-does) · [How it works](#how-it-works) ·
+[Run it locally](#run-it-locally) · [Connect an AI client](#connect-an-ai-client) ·
+[Genie](#genie) · [Commerce API](#commerce-api) · [Safety and privacy](#safety-and-privacy) ·
+[Tests and evals](#tests-and-evals) · [Deployment](#deployment)
 
-## Repo layout
+## What it does
+
+- Takes orders in English or Hinglish, and replies in the language you used last.
+- Shows each step it took: what it searched for, what it added and what was refused.
+- Checks diet and allergies on every dish, and asks twice when a total goes over ₹2,000, your budget
+  or a limit you set in the chat.
+- Remembers your usual order and suggests food for the time of day where you are.
+- Tracks an order live until it's delivered. Restaurants and deliveries are simulated.
+- Turns your past orders into cards about your spending, favourites and habits.
+
+## How it works
+
+| Part | What it is | Built with |
+|---|---|---|
+| Commerce API | restaurants, menus, carts, orders and a delivery simulator | FastAPI, Postgres |
+| MCP server | 12 tools at `/mcp`, with a token for each user | the official MCP Python SDK |
+| Genie | the agent, which uses that same MCP server | Gemini |
+| Web app | landing page, chat, order tracking, analysis and profile | Next.js |
+
+The model plans and the code decides. Gemini works out what you want and which tools to call. Diet,
+allergies, spending limits and the final yes are enforced in Python, where a prompt can't change
+them.
+
+[ARCHITECTURE.md](ARCHITECTURE.md) has the diagrams, the design decisions and their trade-offs.
 
 ```
-backend/   FastAPI app, MCP server, Genie agent, tests (Python 3.11, uv)
-web/       Next.js UI: landing page, sign-in, Genie chat, order tracking
-docs/      demo GIF
-data/      seed dataset (120 restaurants, 3,000 dishes, 40 intents)
-.github/   CI, CodeQL, Dependabot, keep-alive ping
+backend/   FastAPI app, MCP server, Genie, tests and evals
+web/       Next.js app
+data/      dataset: 120 restaurants, 3,000 dishes, 40 test requests
+docs/      media for this page
+.github/   CI, CodeQL, Dependabot and the keep-alive ping
 ```
 
-## Run the backend locally
+## Run it locally
+
+You need Python 3.11, [uv](https://docs.astral.sh/uv/), Node.js, a Postgres database (we use
+[Neon](https://neon.tech)) and a Gemini API key for the chat.
+
+### Backend
 
 ```bash
 cd backend
 uv sync
-cp ../.env.example ../.env   # then fill in DATABASE_URL / DATABASE_URL_DIRECT
-uv run alembic upgrade head  # create tables
-uv run python -m scripts.seed  # load 120 restaurants, 3,000 dishes (safe to re-run)
+cp ../.env.example ../.env     # then fill in the database URLs and GEMINI_API_KEY
+uv run alembic upgrade head    # create the tables
+uv run python -m scripts.seed  # load the restaurants and dishes; safe to run again
 uv run uvicorn app.main:app --reload
-# http://localhost:8000/healthz , API docs at /docs
 ```
 
-Checks (same as CI):
+The API is now at `http://localhost:8000`, with docs at `/docs`.
 
-```bash
-uv run ruff check . && uv run ruff format --check . && uv run mypy app tests scripts && uv run pytest -q
-```
+Some Indian internet providers block `*.aws.neon.tech`. If the database host can't be found, change
+your DNS to 1.1.1.1 or 8.8.8.8.
 
-Tests need Postgres. They create a throwaway schema, run there and drop it, so they never touch
-the app's tables. They use `TEST_DATABASE_URL`, else `DATABASE_URL_DIRECT`, else `DATABASE_URL`.
+### Web app
 
-> On some Indian ISPs, DNS refuses `*.aws.neon.tech`. If the database host does not resolve
-> locally, switch your DNS to 1.1.1.1 / 8.8.8.8. Deployed servers are not affected.
-
-## Run the web app locally
-
-With the backend running on port 8000:
+With the backend running, in a second terminal:
 
 ```bash
 cd web
-cp .env.example .env.local   # BACKEND_URL=http://127.0.0.1:8000
+cp .env.example .env.local
 npm ci
-npm run dev                  # http://localhost:3000
+npm run dev
 ```
 
-The browser never holds the API token: the Next.js server keeps it in an httpOnly cookie and forwards only an allowlist of `/api` routes.
+Open `http://localhost:3000`.
 
-## Getting an MCP test token
+### Useful settings
+
+[`.env.example`](.env.example) lists them all.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `GEMINI_MODEL` | `gemini-3.6-flash` | the model Genie uses |
+| `AGENT_MAX_STEPS` | 8 | most model calls for one message |
+| `LLM_USER_DAILY_INR` | 60 | Genie stops for a user at this daily model cost, in rupees |
+| `LLM_TOTAL_DAILY_INR` | 300 | the same, for all users together |
+| `SIM_SPEED` | 1 | delivery speed; 10 is ten times faster, for demos |
+| `ENFORCE_OPEN_HOURS` | false | also refuse orders outside a restaurant's listed hours |
+
+## Connect an AI client
+
+The MCP server uses Streamable HTTP at `/mcp`. Every request needs an
+`Authorization: Bearer <token>` header.
+
+### Get a token
+
+For testing, this makes a throwaway user with the profile you send. The token lasts 24 hours.
 
 ```bash
-curl -X POST https://<backend>/api/eval/token \
+curl -X POST http://localhost:8000/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
-# -> {"token": "tg_..."}   use as:  Authorization: Bearer tg_...
+# {"token": "tg_...", ...}
 ```
 
-Each call creates a fresh throwaway user with that profile (token valid 24 h, rate-limited).
-`diet` is `veg | jain | eggetarian | nonveg`; common spellings (`non-veg`, `Bangalore`, `peanuts`,
-`nuts`, `milk`) are normalized. Ambiguous allergens map to everything they might mean
-(`nuts` → peanut + tree_nut).
+`diet` is `veg`, `jain`, `eggetarian` or `nonveg`. Common spellings such as `non-veg`, `Bangalore`
+and `milk` are understood. A vague allergen covers everything it could mean, so `nuts` becomes peanut
+and tree nut.
 
-Real users: `POST /api/auth/signup` or `/api/auth/login` returns a session token, then
-`POST /api/me/mcp-tokens` mints a 30-day MCP token.
+For a real account, sign up or log in through `/api/auth`, then call `POST /api/me/mcp-tokens` for a
+token that lasts 30 days.
 
-## Auth model
+### Set up your client
 
-- Passwords: argon2id. Tokens: opaque `tg_` + 256 random bits; only the SHA-256 hash is stored.
-- Token kinds: `session` (12 h, web), `mcp` (30 days), `eval` (24 h). Only a session can mint
-  tokens or edit the profile, so a leaked MCP token can't escalate.
-- Every request resolves the user from the token; no endpoint accepts a user id.
-- Rate limits: signup 5/min, login 10/min, eval token 30/min per IP; 20 failed logins/hour
-  per account; per token 20 chats/min, 300 MCP requests/min and 120/min for the rest.
-- Spending cap: Genie stops for the day at `LLM_USER_DAILY_INR` (60) per user or
-  `LLM_TOTAL_DAILY_INR` (300) in total.
-- `DELETE /api/me/mcp-tokens` revokes every MCP token; `DELETE /api/me` with `{password}` erases
-  the account and everything in it.
+Cursor, in `~/.cursor/mcp.json`:
 
-## MCP server
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "url": "http://localhost:8000/mcp",
+      "headers": { "Authorization": "Bearer tg_..." }
+    }
+  }
+}
+```
 
-Remote Streamable HTTP at **`/mcp`** (stateless, JSON responses), built with the official MCP
-Python SDK. Every request needs `Authorization: Bearer <token>` (an eval token or a user's MCP
-token); without one the server answers `401` before any MCP processing. Requests from a browser
-`Origin` outside `CORS_ORIGINS` get `403`.
+Claude Desktop, in `claude_desktop_config.json`, through the `mcp-remote` bridge:
 
-| Tool | What |
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "command": "npx",
+      "args": ["mcp-remote", "http://localhost:8000/mcp", "--header", "Authorization:Bearer tg_..."]
+    }
+  }
+}
+```
+
+To try the tools by hand, run `npx @modelcontextprotocol/inspector`, choose Streamable HTTP, and enter
+the URL and token.
+
+### Tools
+
+| Tool | What it does |
 |---|---|
-| `get_profile` | diet, allergens, city, budget, address |
-| `search_restaurants` | open restaurants in the user's city with up to 3 matching dishes each (+ ETA) |
+| `get_profile` | diet, allergens, city, budget and address |
+| `search_restaurants` | open restaurants in the user's city, with up to 3 matching dishes each and delivery times |
 | `get_menu` | a restaurant's dishes that fit the profile |
-| `get_usual` | most-ordered restaurant and dishes from past orders, checked against today's menu and profile |
-| `add_to_cart` | add a dish; refuses unsafe dishes and closed restaurants |
-| `update_cart_item` | set a quantity ("make it two"); 0 removes ("swap the paneer") |
-| `clear_cart`, `view_cart` | |
-| `preview_order` | checks the cart, returns `confirmation_id` (10 min, single use) |
-| `place_order` | needs that `confirmation_id`; `acknowledge_high_value` above ₹2,000 / budget |
-| `track_order`, `cancel_order` | `track_order` without an id shows the latest order |
+| `get_usual` | the most-ordered restaurant and dishes, checked against today's menu and the profile |
+| `add_to_cart` | adds a dish; refuses unsafe dishes and closed restaurants |
+| `update_cart_item` | sets a quantity; 0 removes the dish |
+| `view_cart` | shows the cart |
+| `clear_cart` | empties the cart |
+| `preview_order` | checks the cart and returns a `confirmation_id` that works once, for 10 minutes |
+| `place_order` | needs that `confirmation_id`, plus `acknowledge_high_value` when the total is over a limit |
+| `track_order` | an order's status; the latest order if no id is given |
+| `cancel_order` | cancels an order that isn't being prepared yet |
 
-All tools have typed input and output schemas and read-only/destructive annotations. Refusals
-are tool errors whose text starts with the stable code, e.g. `unsafe_dish: ...`.
+Inputs and outputs have schemas, and tools are marked as read-only or destructive. A refusal is a tool
+error that starts with a fixed code, such as `unsafe_dish: ...`.
 
-### Try it
+## Genie
 
-```bash
-TOKEN=$(curl -s -X POST http://localhost:8000/api/eval/token \
-  -H "Content-Type: application/json" -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru"}' \
-  | python -c "import sys,json;print(json.load(sys.stdin)['token'])")
-npx @modelcontextprotocol/inspector   # Transport: Streamable HTTP, URL: http://localhost:8000/mcp,
-                                      # Authentication: Bearer token = $TOKEN
+### Asking or acting
+
+Genie acts when a message gives it something to go on: a dish, cuisine, taste, price or time. If there's
+nothing, as in "I'm hungry", it asks one question. The code ends the turn there, so it can't ask several
+in a row.
+
+### Why the model can't place an order
+
+Gemini is never given `place_order`. When it calls `preview_order`, the turn ends and the server keeps
+the confirmation id. The order goes through only if the next message is a plain yes, or the user presses
+the confirm button. "Yes but make it two" doesn't count. Even if text hidden in a menu fooled the model,
+it would have no way to order.
+
+### Other behaviour
+
+- **Hinglish:** the app's own messages switch language too, and "haan" and "nahi" count as yes and no.
+- **Limits set in chat:** a price limit stays until the user changes it. The model can't raise or drop
+  it by itself.
+- **Your usual:** it comes from past orders, leaving out cancelled ones. Reordering still needs a preview
+  and a yes.
+- **Analysis page:** the numbers come from the database. Gemini writes the last few cards from those
+  totals. Calories and protein are Gemini's estimates, because the dataset has none, and are labelled
+  that way.
+
+### Chat API
+
+`POST /api/chat` takes one of these bodies and streams the reply as Server-Sent Events. It accepts
+session and eval tokens, but not MCP tokens.
+
+```
+{"message": "...", "conversation_id": "..."}                (leave out conversation_id to start a chat)
+{"conversation_id": "...", "action": "confirm" or "cancel"}
 ```
 
-Cursor (`~/.cursor/mcp.json`):
+The events are `conversation`, `text_delta`, `text`, `tool_call`, `tool_result`, `cart`, `clarify`,
+`confirm_action`, `preview`, `order`, `error` and `done`. The last one reports model calls, tool calls,
+tokens, cost in rupees and time taken. `GET /api/chat/{id}` returns a saved chat.
 
-```json
-{ "mcpServers": { "twiggy": { "url": "https://<backend>/mcp",
-  "headers": { "Authorization": "Bearer tg_..." } } } }
-```
-
-Claude Desktop (`claude_desktop_config.json`, via the `mcp-remote` bridge):
-
-```json
-{ "mcpServers": { "twiggy": { "command": "npx",
-  "args": ["mcp-remote", "https://<backend>/mcp", "--header", "Authorization:Bearer tg_..."] } } }
-```
-
-## Genie agent
-
-`POST /api/chat` (session or eval token, not an MCP token) runs one Genie turn and streams Server-Sent Events:
-`conversation`, `text_delta`, `text`, `tool_call`, `tool_result`, `cart`, `clarify`,
-`preview`, `order`, `error`, `done` (with model calls, tool calls, tokens, cost in ₹, latency).
-Body: `{conversation_id?, message}` or `{conversation_id, action: "confirm" | "cancel"}`.
-
-- **Model**: Gemini (`GEMINI_MODEL`, default `gemini-3.6-flash`) via `google-genai`, thinking
-  level `LOW`, retries with backoff on 429/5xx. The prompt is versioned (`PROMPT_VERSION`).
-- **Same tools as everyone**: Genie connects to our own `/mcp` with the user's token, so it
-  can do exactly what that user can do through any MCP client, and no more.
-- **Why the confirmation lives in code**: the model is never given `place_order`. When it
-  calls `preview_order`, the turn ends and the confirmation id is stored server-side with
-  the conversation. Only a message the gate classifies as a bare "yes" (or the UI's confirm
-  button) makes the orchestrator place the order with that stored id. "yes but make it two"
-  is not a yes. Above ₹2,000 or the user's budget it asks twice. A prompt injection can't
-  talk the model into ordering, because the model has no way to order.
-- **Ask vs act**: the prompt tells the model to act on any concrete anchor (dish, cuisine,
-  taste, price, time) and to call `ask_user` with one question only when there's nothing to go
-  on. `ask_user` ends the turn in code, so it can't ask several questions in a row.
-- **Injection and privacy**: restaurant-supplied text (`*_untrusted` fields), the delivery address
-  and the confirmation id are stripped before tool results reach the model, and the server-side guardrails still apply whatever the model does.
-- **Limits**: at most `AGENT_MAX_STEPS` (8) model calls per message; 20 chat requests per
-  minute per token; messages up to 2,000 characters; conversations keep the last 60 turns.
-- **Readable trace**: every `tool_result` carries a one-line `summary` ("Searched for paneer,
-  under ₹300 → 4 restaurants"), shown as "What Genie did" and saved with the chat.
-- **Preference memory**: "my usual" calls `get_usual`, which works from past orders (cancelled
-  ones don't count). Reordering still goes through the cart checks, a preview and a yes.
-- **Hinglish**: Genie answers in the language of the latest message. The app's own sentences
-  (confirmations, refusals) switch too, and "haan" / "nahi" count as yes and no.
-- **Time of day**: the browser sends its time zone; Genie and the chat page's picks suggest
-  breakfast, lunch, snacks, dinner or late-night food for the user's local hour (default: India).
-- **Analysis page**: the numbers come from database queries over the user's own orders. One Gemini
-  call then writes a few cards from those totals: no name, address or email is sent, and it can
-  only recommend a dish the code already checked. Calories and protein are
-  Gemini's estimates per typical serving, asked for once and saved in
-  [`nutrition.json`](backend/app/services/nutrition.json) (the dataset has none). The result is reused until the next order.
-- History is stored server-side (`conversations` table), so a client can't forge a "yes".
-
-Tests drive the orchestrator with a scripted fake model, so the rules above are verified
-without depending on what an LLM decides.
+A message can be up to 2,000 characters. Chats are stored on the server, so a client can't fake an
+earlier yes.
 
 ## Commerce API
 
-All endpoints take `Authorization: Bearer <token>` (session, MCP or eval token).
+These endpoints accept any kind of token, except where noted.
 
-| Method | Path | What |
+### Restaurants and cart
+
+| Method | Path | What it does |
 |---|---|---|
-| GET | `/api/restaurants` | search: `query, cuisine, veg_only, max_price, min_rating, max_eta_minutes, min_spice, max_spice, avoid_allergens, limit` |
-| GET | `/api/restaurants/{id}/menu` | menu with per-dish ETA (`max_eta_minutes` optional) |
-| GET / DELETE | `/api/cart` | view / clear the cart |
+| GET | `/api/restaurants` | search by `query`, `cuisine`, `veg_only`, `max_price`, `min_rating`, `max_eta_minutes`, `min_spice`, `max_spice`, `avoid_allergens` and `limit` |
+| GET | `/api/restaurants/{id}/menu` | menu with a delivery time for each dish |
+| GET | `/api/cart` | show the cart |
 | POST | `/api/cart/items` | add `{dish_id, quantity, avoid_allergens?, replace_cart?}` |
-| PUT | `/api/cart/items` | set `{dish_id, quantity}` (0 removes): "make it two" |
-| POST | `/api/orders/preview` | returns a `confirmation_id` (10 min, single use) |
-| POST | `/api/orders` | place `{confirmation_id, acknowledge_high_value?}` |
-| GET | `/api/orders`, `/api/orders/{id}` | list / track |
-| GET | `/api/orders/{id}/events` | live tracking (Server-Sent Events): `order` on every change until delivered or cancelled |
-| GET | `/api/suggestions` | dishes for the time of day (`time_zone`, e.g. `Asia/Kolkata`) |
-| GET | `/api/insights` | order statistics for the analysis page (`time_zone`) |
-| POST | `/api/insights/story` | Genie's cards about them (5 per minute) |
-| GET | `/api/orders/usual` | the usual, as in `get_usual` |
-| POST | `/api/orders/{id}/cancel` | cancel (only while PLACED or ACCEPTED) |
+| PUT | `/api/cart/items` | set `{dish_id, quantity}`; 0 removes the dish |
+| DELETE | `/api/cart` | empty the cart |
 
-Refusals come back as `{"error": "<code>", "detail": "..."}` with stable codes:
-`unsafe_dish`, `restaurant_closed`, `cart_has_other_restaurant`, `empty_cart`,
-`invalid_confirmation`, `confirmation_used`, `confirmation_expired`, `cart_changed`,
-`high_value_needs_ack`, `not_cancellable`, `not_found`.
+### Orders
 
-**Guardrails live in code** ([`services/guardrails.py`](backend/app/services/guardrails.py)), not in a prompt:
+| Method | Path | What it does |
+|---|---|---|
+| POST | `/api/orders/preview` | check the cart and get a `confirmation_id` |
+| POST | `/api/orders` | place the order: `{confirmation_id, acknowledge_high_value?}` |
+| GET | `/api/orders` | list orders |
+| GET | `/api/orders/usual` | the usual order |
+| GET | `/api/orders/{id}` | one order and its status |
+| GET | `/api/orders/{id}/events` | live status, as Server-Sent Events |
+| POST | `/api/orders/{id}/cancel` | cancel, only while `PLACED` or `ACCEPTED` |
 
-- Diet: veg → veg dishes; jain → veg and Jain-friendly; eggetarian → veg or egg; nonveg → any.
-  Allergens: no overlap with the profile's (plus any added in chat; those can only add).
-  Checked in search, menu, add to cart, preview *and* again at place (the profile may change).
-- Confirmation id: random, single use (row lock), 10-minute expiry, bound to the user and a
-  hash of the exact cart. Any cart change after the preview invalidates it.
-- Above ₹2,000 or above the user's budget, `place` also needs `acknowledge_high_value: true`.
-- The delivery address always comes from the profile; no tool input can change it.
-  Restaurant descriptions are returned as `description_untrusted`.
-- Closed restaurants (`is_open: false`) can't be added, previewed or ordered.
+### Suggestions and analysis
 
-**ETA** = slowest dish's prep time + travel (haversine distance at 20 km/h + 5 min handling).
-Search only returns open restaurants in the user's city.
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/suggestions` | dishes for the time of day in `time_zone`, such as `Asia/Kolkata` |
+| GET | `/api/insights` | order statistics |
+| POST | `/api/insights/story` | cards written by Gemini; no MCP tokens |
 
-**Order simulator**: status is derived from `placed_at`, no background jobs (survives restarts):
-PLACED → ACCEPTED (1 min) → PREPARING (2 min) → OUT_FOR_DELIVERY (2 + prep) → DELIVERED (ETA).
-`SIM_SPEED=10` makes it 10× faster for demos.
+### Account
 
-## Security baseline
+| Method | Path | What it does |
+|---|---|---|
+| POST | `/api/auth/signup`, `/api/auth/login` | get a session token; no token needed |
+| POST | `/api/auth/logout` | end the session |
+| GET | `/api/me` | the profile |
+| PATCH | `/api/me` | edit the profile; session token only |
+| POST | `/api/me/mcp-tokens` | create an MCP token; session token only |
+| DELETE | `/api/me/mcp-tokens` | revoke every MCP token; session token only |
+| DELETE | `/api/me` | erase the account and its data, given `{password}`; session token only |
 
-- Secrets only in environment variables (`.env` is git-ignored; see `.env.example`)
-- Security headers, request ids, request body size cap, CORS allowlist
-- API docs disabled in production; production refuses to boot without `DATABASE_URL`
-- CI: ruff, mypy (strict), pytest, pip-audit, gitleaks; CodeQL; Dependabot
+### Errors
+
+A refusal looks like `{"error": "<code>", "detail": "..."}`. The main codes are `unsafe_dish`,
+`restaurant_closed`, `cart_has_other_restaurant`, `quantity_limit`, `empty_cart`, `cart_changed`,
+`invalid_confirmation`, `confirmation_used`, `confirmation_expired`, `high_value_needs_ack`,
+`not_cancellable` and `not_found`.
+
+### Delivery times and status
+
+The delivery time is the slowest dish's preparation time, plus the straight-line distance at 20 km/h,
+plus 5 minutes.
+
+An order moves through `PLACED`, `ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY` and `DELIVERED`. The status
+is worked out from when the order was placed, so it survives a restart and needs no background job.
+
+## Safety and privacy
+
+### Ordering rules
+
+They're in [`guardrails.py`](backend/app/services/guardrails.py) and the order service, and apply to
+every client.
+
+- Diet and allergies are checked in search, in the menu, when a dish is added, at preview and again when
+  the order is placed. Allergens mentioned in chat can only add to the ones in the profile.
+- A confirmation id belongs to one user and one exact cart. Any change to the cart cancels it.
+- The delivery address always comes from the profile. No tool can change it.
+- Text written by restaurants is marked as untrusted and removed before Gemini sees it.
+
+### Privacy
+
+- The app doesn't send Gemini the user's name, email or address. It would see them only if the user typed
+  them in the chat.
+- Users can erase their account, orders and chats from the profile page.
+- The browser never sees the API token. The Next.js server keeps it in an httpOnly cookie.
+
+### Accounts and limits
+
+Passwords are hashed with argon2id. Tokens are random, and only their hashes are stored.
+
+| Limit | Value |
+|---|---|
+| Sign-up, login, eval tokens | 5, 10 and 30 a minute per IP address |
+| Failed logins | 20 an hour per account |
+| Chat messages | 20 a minute per token |
+| MCP requests | 300 a minute per token |
+| Everything else | 120 a minute per token |
+
+There's also the daily spending cap on Gemini, listed under [Useful settings](#useful-settings).
+
+The [security section of ARCHITECTURE.md](ARCHITECTURE.md#10-security) covers the threat model and the
+OWASP Top 10 for LLM applications.
+
+## Tests and evals
+
+Run the backend checks from `backend/`:
+
+```bash
+uv run ruff check . && uv run ruff format --check .
+uv run mypy app tests scripts
+uv run pytest -q
+```
+
+The tests need Postgres. They create a temporary schema and drop it afterwards, so they never touch the
+app's tables. They use `TEST_DATABASE_URL` if it's set, then `DATABASE_URL_DIRECT`, then `DATABASE_URL`.
+Genie's tests use a scripted model, so they cost nothing and can make the model misbehave on purpose.
+
+Run the web checks from `web/`:
+
+```bash
+npm run lint
+npm test
+npm run build
+```
+
+The evals send 43 requests to the real model and score the results. They need a running backend and
+spend Gemini credit:
+
+```bash
+uv run python -m evals.run --ids 1,5,E1   # a few cases
+uv run python -m evals.run                # all of them
+```
+
+The full run hasn't been done yet. Its results will go in
+[ARCHITECTURE.md](ARCHITECTURE.md#14-testing-and-evals).
+
+Every pull request runs the tests, type checks, dependency audits, a secret scan and CodeQL.
 
 ## Deployment
 
-_TBD (milestone 5)_: backend on Render (Singapore), Postgres on Neon (AWS Singapore), web on Vercel.
-A scheduled GitHub Action pings `/healthz` every 10 minutes to keep the free Render instance awake.
+Not live yet. The plan is Render for the backend, Vercel for the web app and Neon for Postgres. A
+scheduled GitHub Action will call `/healthz` every 10 minutes to keep the free Render server awake.
