@@ -10,11 +10,13 @@ export type FormState = { error?: string; saved?: boolean; values?: Record<strin
 
 async function startSession(path: string, payload: unknown): Promise<FormState> {
   // Pass the visitor's IP so the backend's per-IP login limits see real clients, not this server.
+  // The secret proves it comes from us; Vercel overwrites x-forwarded-for, so visitors can't fake it.
   const ip = (await headers()).get("x-forwarded-for") ?? "";
+  const secret = process.env.WEB_PROXY_SECRET;
   const res = await backend(path, {
     method: "POST",
     body: JSON.stringify(payload),
-    headers: ip ? { "x-forwarded-for": ip } : {},
+    headers: ip && secret ? { "x-visitor-ip": ip, "x-web-secret": secret } : {},
   });
   const body = await res.json().catch(() => null);
   if (!res.ok) {
