@@ -179,6 +179,24 @@ async def test_chat_budget_sticks_across_previews(server: str, engine: Engine) -
 
 
 @pytest.mark.anyio
+async def test_only_the_user_can_loosen_their_limit(server: str, engine: Engine) -> None:
+    g = Genie(server, engine)
+
+    async def asks_twice(message: str, max_total: int) -> bool:
+        ev = await g.say(FakeLLM(call("preview_order", max_total=max_total)), message)
+        ack = [e for e in ev if e["type"] == "preview"][0]["preview"]["requires_high_value_ack"]
+        return bool(ack)
+
+    await g.say(FakeLLM(call("add_to_cart", dish_id="D0001"), say("Added")), "add a dosa")
+    assert await asks_twice("keep it under ₹1", 1)
+    assert await asks_twice("ise do plate kar do", 0)  # the model dropped it, the user didn't
+    assert await asks_twice("make it two", 5000)
+    assert not await asks_twice("okay, up to 5,000 is fine", 5000)
+    assert await asks_twice("actually under ₹1", 1)
+    assert not await asks_twice("forget the limit", 0)
+
+
+@pytest.mark.anyio
 async def test_cancel_waits_for_yes(server: str, engine: Engine) -> None:
     g = Genie(server, engine)
     await _preview(g)

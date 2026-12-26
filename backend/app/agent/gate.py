@@ -43,6 +43,18 @@ def is_question(text: str) -> bool:
     return "?" in text or bool(asks.intersection(_norm(text).split()))
 
 
+_MONEY = {
+    "limit", "budget", "price", "cost", "matter", "expensive", "mehenga", "mehnga", "paisa",
+    "paise", "kharcha",
+}  # fmt: skip
+
+
+def loosens_limit(text: str, new_limit: int) -> bool:
+    """Whether the user's own words allow a higher limit, or none (0), than they set before."""
+    numbers = {int(n) for n in re.findall(r"[0-9]+", text.replace(",", ""))}
+    return new_limit in numbers or bool(_MONEY.intersection(_norm(text).split()))
+
+
 # Common Hindi words in Latin script that aren't also English words.
 _HINDI = {
     "mujhe", "mera", "meri", "mere", "aap", "tum", "hum", "chahiye", "hai", "hain", "hoon", "hu",
@@ -51,7 +63,8 @@ _HINDI = {
     "dijiye", "dena", "dedo", "batao", "dikhao", "mangao", "mangwao", "mangwa", "chalo", "wala",
     "wali", "waala", "yaar", "bhai", "accha", "acha", "theek", "thik", "jaldi", "sasta", "teekha",
     "tikha", "meetha", "zyada", "thoda", "abhi", "aaj", "raat", "subah", "ek", "teen", "rehne",
-    "bilkul", "liye", "saath", "bina",
+    "bilkul", "liye", "saath", "bina", "ise", "isse", "isko", "iska", "iski", "usko", "yeh", "woh",
+    "kar", "karke", "hatao", "ka", "ki", "ko",
 }  # fmt: skip
 
 
