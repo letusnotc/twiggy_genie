@@ -1,46 +1,121 @@
-# Twiggy Genie
+<div align="center">
 
-Twiggy is a food delivery app you talk to. Tell its agent, Genie, "something spicy with paneer under
-₹300" and it finds a dish that fits your diet, allergies and budget, builds the cart and shows you
-the total. It orders only after you say yes.
+<img src="docs/banner.webp" alt="Twiggy. Food, ordered by Genie. Nothing is ordered until you say yes." width="100%">
 
-You can use Genie on the web, or connect your own AI assistant to the same tools over
-[MCP](https://modelcontextprotocol.io).
+<h1>Twiggy Genie</h1>
 
-[![Watch the Twiggy Genie demo video](docs/demo-poster.jpg)](https://drive.google.com/file/d/1CXIO-zGWiIwhlSQuB9kvl3gkFKOawQzi/view?usp=sharing)
+<p><b>An AI agent that finds, checks and orders your food.</b><br>
+Say what you want in English or Hinglish. Genie does the rest, and stops for your yes.</p>
 
-[Watch the demo](https://drive.google.com/file/d/1CXIO-zGWiIwhlSQuB9kvl3gkFKOawQzi/view?usp=sharing) (3 min 32 s, with subtitles). It's the real app with real Gemini. Waiting time is
-sped up, and the account and deliveries are for demonstration only.
+<p>
+<a href="https://github.com/letusnotc/twiggy_genie/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/letusnotc/twiggy_genie/ci.yml?branch=main&style=flat-square&label=CI&labelColor=1b3a2a"></a>
+<img alt="Python 3.11" src="https://img.shields.io/badge/Python-3.11-1e7b3c?style=flat-square&labelColor=1b3a2a&logo=python&logoColor=white">
+<img alt="API FastAPI" src="https://img.shields.io/badge/API-FastAPI-1e7b3c?style=flat-square&labelColor=1b3a2a&logo=fastapi&logoColor=white">
+<img alt="Web Next.js" src="https://img.shields.io/badge/Web-Next.js-2350c8?style=flat-square&labelColor=1b3a2a&logo=nextdotjs&logoColor=white">
+<img alt="Model Gemini" src="https://img.shields.io/badge/Model-Gemini-2350c8?style=flat-square&labelColor=1b3a2a&logo=googlegemini&logoColor=white">
+<img alt="MCP 12 tools" src="https://img.shields.io/badge/MCP-12_tools-f08a24?style=flat-square&labelColor=1b3a2a">
+</p>
 
-**Contents:** [What it does](#what-it-does) · [How it works](#how-it-works) ·
-[Run it locally](#run-it-locally) · [Connect an AI client](#connect-an-ai-client) ·
-[Genie](#genie) · [Commerce API](#commerce-api) · [Safety and privacy](#safety-and-privacy) ·
-[Tests and evals](#tests-and-evals) · [Deployment](#deployment)
+<p>
+<a href="https://drive.google.com/file/d/1CXIO-zGWiIwhlSQuB9kvl3gkFKOawQzi/view?usp=sharing"><b>Watch the demo</b></a> &nbsp;|&nbsp;
+<a href="#run-it-locally"><b>Run it locally</b></a> &nbsp;|&nbsp;
+<a href="#connect-an-ai-client"><b>Connect an AI client</b></a> &nbsp;|&nbsp;
+<a href="ARCHITECTURE.md"><b>Architecture</b></a>
+</p>
+
+</div>
+
+<br>
+
+<table>
+<tr>
+<td width="33%" align="center"><img src="docs/card-say.webp" alt="" width="260"></td>
+<td width="33%" align="center"><img src="docs/card-safe.webp" alt="" width="260"></td>
+<td width="33%" align="center"><img src="docs/card-yes.webp" alt="" width="260"></td>
+</tr>
+<tr>
+<td align="center" valign="top"><b>Just say it</b><br>"Something spicy with paneer under ₹300", or "kuch teekha khilao"</td>
+<td align="center" valign="top"><b>Safe for you</b><br>Diet and allergies are checked on every dish, in code</td>
+<td align="center" valign="top"><b>Your yes, always</b><br>You see the total first. The model has no way to order by itself</td>
+</tr>
+</table>
+
+## Demo
+
+<div align="center">
+
+<a href="https://drive.google.com/file/d/1CXIO-zGWiIwhlSQuB9kvl3gkFKOawQzi/view?usp=sharing"><img src="docs/demo-poster.jpg" alt="Watch the Twiggy Genie demo video" width="820"></a>
+
+<p><sub>3 min 32 s, with subtitles. The real app with real Gemini. Waiting time is sped up, and the account and
+deliveries are for demonstration only.</sub></p>
+
+</div>
+
+<details>
+<summary><b>Contents</b></summary>
+
+- [What it does](#what-it-does)
+- [How it works](#how-it-works)
+- [Run it locally](#run-it-locally)
+- [Connect an AI client](#connect-an-ai-client)
+- [Genie](#genie)
+- [Commerce API](#commerce-api)
+- [Safety and privacy](#safety-and-privacy)
+- [Tests and evals](#tests-and-evals)
+- [Deployment](#deployment)
+
+</details>
 
 ## What it does
 
-- Takes orders in English or Hinglish, and replies in the language you used last.
-- Shows each step it took: what it searched for, what it added and what was refused.
-- Checks diet and allergies on every dish, and asks twice when a total goes over ₹2,000, your budget
-  or a limit you set in the chat.
-- Remembers your usual order and suggests food for the time of day where you are.
-- Tracks an order live until it's delivered. Restaurants and deliveries are simulated.
-- Turns your past orders into cards about your spending, favourites and habits.
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/shot-confirm.jpg" alt="Genie asks in Hinglish for a second yes on a 544 rupee order"><br><b>Asks twice when it matters</b><br>Over ₹2,000, your budget or a limit you set in the chat, Genie needs a second yes. It replies in the language you used last.</td>
+<td width="50%" valign="top"><img src="docs/shot-allergy.jpg" alt="Genie refuses to order peanut chikki because of a peanut allergy"><br><b>Says no to unsafe food</b><br>Asked for a peanut dish with a peanut allergy on the profile, Genie refuses and offers something else. Each step it took is listed.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/shot-tracking.jpg" alt="Order tracking page with the order being prepared"><br><b>Tracks the order live</b><br>Follow an order from the kitchen to the door. Restaurants and deliveries are simulated.</td>
+<td width="50%" valign="top"><img src="docs/shot-analysis.jpg" alt="Analysis card estimating calories and protein per plate"><br><b>Shows your habits</b><br>Past orders become cards about spending, favourites and nutrition.</td>
+</tr>
+</table>
+
+It also remembers your usual order and suggests food for the time of day where you are.
 
 ## How it works
 
 | Part | What it is | Built with |
 |---|---|---|
-| Commerce API | restaurants, menus, carts, orders and a delivery simulator | FastAPI, Postgres |
-| MCP server | 12 tools at `/mcp`, with a token for each user | the official MCP Python SDK |
-| Genie | the agent, which uses that same MCP server | Gemini |
-| Web app | landing page, chat, order tracking, analysis and profile | Next.js |
+| **Commerce API** | restaurants, menus, carts, orders and a delivery simulator | FastAPI, Postgres |
+| **MCP server** | 12 tools at `/mcp`, with a token for each user | the official MCP Python SDK |
+| **Genie** | the agent, which uses that same MCP server | Gemini |
+| **Web app** | landing page, chat, order tracking, analysis and profile | Next.js |
 
-The model plans and the code decides. Gemini works out what you want and which tools to call. Diet,
-allergies, spending limits and the final yes are enforced in Python, where a prompt can't change
-them.
+```mermaid
+flowchart LR
+    you(["You"]) --> web["Web app<br/>Next.js"]
+    client(["Your AI client"]) --> mcp
+    web --> genie["Genie<br/>FastAPI"]
+    genie <--> gemini[["Gemini<br/>plans the next step"]]
+    genie --> mcp["MCP server<br/>12 tools"]
+    mcp --> rules{"Rules in code<br/>diet, allergies, budget, your yes"}
+    rules --> db[("Postgres")]
+    classDef green fill:#1e7b3c,stroke:#1b3a2a,color:#faf5e8
+    classDef yellow fill:#f5c518,stroke:#1b3a2a,color:#1b3a2a
+    classDef blue fill:#2350c8,stroke:#1b3a2a,color:#faf5e8
+    class web,genie,mcp green
+    class rules yellow
+    class gemini,db blue
+```
+
+> [!IMPORTANT]
+> **The model plans and the code decides.** Gemini works out what you want and which tools to call. Diet,
+> allergies, spending limits and the final yes are enforced in Python, where a prompt can't change
+> them.
 
 [ARCHITECTURE.md](ARCHITECTURE.md) has the diagrams, the design decisions and their trade-offs.
+
+<details>
+<summary><b>Project folders</b></summary>
 
 ```
 backend/   FastAPI app, MCP server, Genie, tests and evals
@@ -50,12 +125,14 @@ docs/      media for this page
 .github/   CI, CodeQL, Dependabot and the keep-alive ping
 ```
 
+</details>
+
 ## Run it locally
 
 You need Python 3.11, [uv](https://docs.astral.sh/uv/), Node.js, a Postgres database (we use
 [Neon](https://neon.tech)) and a Gemini API key for the chat.
 
-### Backend
+### 1. Start the backend
 
 ```bash
 cd backend
@@ -68,10 +145,11 @@ uv run uvicorn app.main:app --reload
 
 The API is now at `http://localhost:8000`, with docs at `/docs`.
 
-Some Indian internet providers block `*.aws.neon.tech`. If the database host can't be found, change
-your DNS to 1.1.1.1 or 8.8.8.8.
+> [!TIP]
+> Some Indian internet providers block `*.aws.neon.tech`. If the database host can't be found, change
+> your DNS to 1.1.1.1 or 8.8.8.8.
 
-### Web app
+### 2. Start the web app
 
 With the backend running, in a second terminal:
 
@@ -84,7 +162,7 @@ npm run dev
 
 Open `http://localhost:3000`.
 
-### Useful settings
+### Settings
 
 [`.env.example`](.env.example) lists them all.
 
@@ -102,7 +180,7 @@ Open `http://localhost:3000`.
 The MCP server uses Streamable HTTP at `/mcp`. Every request needs an
 `Authorization: Bearer <token>` header.
 
-### Get a token
+### 1. Get a token
 
 For testing, this makes a throwaway user with the profile you send. The token lasts 24 hours.
 
@@ -120,9 +198,12 @@ and tree nut.
 For a real account, sign up or log in through `/api/auth`, then call `POST /api/me/mcp-tokens` for a
 token that lasts 30 days.
 
-### Set up your client
+### 2. Set up your client
 
-Cursor, in `~/.cursor/mcp.json`:
+<details open>
+<summary><b>Cursor</b></summary>
+
+In `~/.cursor/mcp.json`:
 
 ```json
 {
@@ -135,7 +216,12 @@ Cursor, in `~/.cursor/mcp.json`:
 }
 ```
 
-Claude Desktop, in `claude_desktop_config.json`, through the `mcp-remote` bridge:
+</details>
+
+<details>
+<summary><b>Claude Desktop</b></summary>
+
+In `claude_desktop_config.json`, through the `mcp-remote` bridge:
 
 ```json
 {
@@ -148,8 +234,15 @@ Claude Desktop, in `claude_desktop_config.json`, through the `mcp-remote` bridge
 }
 ```
 
-To try the tools by hand, run `npx @modelcontextprotocol/inspector`, choose Streamable HTTP, and enter
+</details>
+
+<details>
+<summary><b>MCP Inspector, to try the tools by hand</b></summary>
+
+Run `npx @modelcontextprotocol/inspector`, choose Streamable HTTP, and enter
 the URL and token.
+
+</details>
 
 ### Tools
 
@@ -197,7 +290,8 @@ it would have no way to order.
   totals. Calories and protein are Gemini's estimates, because the dataset has none, and are labelled
   that way.
 
-### Chat API
+<details>
+<summary><b>Chat API: requests and events</b></summary>
 
 `POST /api/chat` takes one of these bodies and streams the reply as Server-Sent Events. It accepts
 session and eval tokens, but not MCP tokens.
@@ -214,11 +308,14 @@ tokens, cost in rupees and time taken. `GET /api/chat/{id}` returns a saved chat
 A message can be up to 2,000 characters. Chats are stored on the server, so a client can't fake an
 earlier yes.
 
+</details>
+
 ## Commerce API
 
-These endpoints accept any kind of token, except where noted.
+These endpoints accept any kind of token, except where noted. Open a group to see its endpoints.
 
-### Restaurants and cart
+<details>
+<summary><b>Restaurants and cart</b></summary>
 
 | Method | Path | What it does |
 |---|---|---|
@@ -229,7 +326,10 @@ These endpoints accept any kind of token, except where noted.
 | PUT | `/api/cart/items` | set `{dish_id, quantity}`; 0 removes the dish |
 | DELETE | `/api/cart` | empty the cart |
 
-### Orders
+</details>
+
+<details>
+<summary><b>Orders</b></summary>
 
 | Method | Path | What it does |
 |---|---|---|
@@ -241,7 +341,10 @@ These endpoints accept any kind of token, except where noted.
 | GET | `/api/orders/{id}/events` | live status, as Server-Sent Events |
 | POST | `/api/orders/{id}/cancel` | cancel, only while `PLACED` or `ACCEPTED` |
 
-### Suggestions and analysis
+</details>
+
+<details>
+<summary><b>Suggestions and analysis</b></summary>
 
 | Method | Path | What it does |
 |---|---|---|
@@ -249,7 +352,10 @@ These endpoints accept any kind of token, except where noted.
 | GET | `/api/insights` | order statistics |
 | POST | `/api/insights/story` | cards written by Gemini; no MCP tokens |
 
-### Account
+</details>
+
+<details>
+<summary><b>Account</b></summary>
 
 | Method | Path | What it does |
 |---|---|---|
@@ -261,20 +367,28 @@ These endpoints accept any kind of token, except where noted.
 | DELETE | `/api/me/mcp-tokens` | revoke every MCP token; session token only |
 | DELETE | `/api/me` | erase the account and its data, given `{password}`; session token only |
 
-### Errors
+</details>
+
+<details>
+<summary><b>Errors</b></summary>
 
 A refusal looks like `{"error": "<code>", "detail": "..."}`. The main codes are `unsafe_dish`,
 `restaurant_closed`, `cart_has_other_restaurant`, `quantity_limit`, `empty_cart`, `cart_changed`,
 `invalid_confirmation`, `confirmation_used`, `confirmation_expired`, `high_value_needs_ack`,
 `not_cancellable` and `not_found`.
 
-### Delivery times and status
+</details>
+
+<details>
+<summary><b>Delivery times and status</b></summary>
 
 The delivery time is the slowest dish's preparation time, plus the straight-line distance at 20 km/h,
 plus 5 minutes.
 
 An order moves through `PLACED`, `ACCEPTED`, `PREPARING`, `OUT_FOR_DELIVERY` and `DELIVERED`. The status
 is worked out from when the order was placed, so it survives a restart and needs no background job.
+
+</details>
 
 ## Safety and privacy
 
@@ -308,7 +422,7 @@ Passwords are hashed with argon2id. Tokens are random, and only their hashes are
 | MCP requests | 300 a minute per token |
 | Everything else | 120 a minute per token |
 
-There's also the daily spending cap on Gemini, listed under [Useful settings](#useful-settings).
+There's also the daily spending cap on Gemini, listed under [Settings](#settings).
 
 The [security section of ARCHITECTURE.md](ARCHITECTURE.md#10-security) covers the threat model and the
 OWASP Top 10 for LLM applications.
@@ -335,8 +449,10 @@ npm test
 npm run build
 ```
 
-The evals send 43 requests to the real model and score the results. They need a running backend and
-spend Gemini credit:
+> [!WARNING]
+> The evals call the real model, so they spend Gemini credit.
+
+They send 43 requests to a running backend and score the results:
 
 ```bash
 uv run python -m evals.run --ids 1,5,E1   # a few cases
@@ -350,5 +466,15 @@ Every pull request runs the tests, type checks, dependency audits, a secret scan
 
 ## Deployment
 
-Not live yet. The plan is Render for the backend, Vercel for the web app and Neon for Postgres. A
+> [!NOTE]
+> Not live yet.
+
+The plan is Render for the backend, Vercel for the web app and Neon for Postgres. A
 scheduled GitHub Action will call `/healthz` every 10 minutes to keep the free Render server awake.
+
+<br>
+
+<div align="center">
+<img src="web/public/art/mascot-celebrate.webp" alt="" width="130"><br>
+<b>Hungry? Just tell Twiggy.</b>
+</div>
