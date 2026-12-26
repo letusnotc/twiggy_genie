@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.agent.budget import OverBudget, cost_inr
-from app.agent.gate import is_hinglish, is_no, is_question, is_yes
+from app.agent.gate import is_hinglish, is_no, is_question, is_yes, loosens_limit
 from app.agent.llm import LLM
 from app.agent.prompts import PROMPT_VERSION, SYSTEM_PROMPT
 from app.agent.tools import (
@@ -62,6 +62,7 @@ class Turn:
     pending: dict[str, Any] | None
     constraints: dict[str, Any]
     sessions: Callable[[], Session]
+    message: str = ""  # what the user just said
     transcript: list[dict[str, Any]] = field(default_factory=list)
     model_calls: int = 0
     tool_calls: list[str] = field(default_factory=list)
@@ -171,6 +172,7 @@ async def run_turn(
     t = await run_in_threadpool(_load, sessions, user_id, conversation_id)
     yield {"type": "conversation", "id": str(t.conversation_id)}
     if message:
+        t.message = message
         t.transcript.append({"type": "user", "text": message})
         if (hinglish := is_hinglish(message)) is not None:
             t.constraints["hinglish"] = hinglish
@@ -391,10 +393,12 @@ def _apply_constraints(t: Turn, name: str, args: dict[str, Any]) -> dict[str, An
                 limit = int(args["max_total"])
             except (TypeError, ValueError):
                 limit = -1  # let the tool reject it
-            if limit > 0:
+            old = t.constraints.get("max_total")
+            # The model may tighten the limit, but only the user's own words can loosen it.
+            if old and (limit == 0 or limit > old) and not loosens_limit(t.message, limit):
+                limit = old
+            if limit >= 0:
                 t.constraints["max_total"] = limit
-            elif limit == 0:
-                t.constraints.pop("max_total", None)  # the user dropped their limit
         if t.constraints.get("max_total"):
             args["max_total"] = t.constraints["max_total"]
     return args

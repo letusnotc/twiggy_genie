@@ -356,6 +356,7 @@ async def test_my_usual_reorders_from_past_orders(server: str, engine: Engine) -
         ("mujhe kuch teekha khaana hai", True),
         ("कुछ मीठा", True),
         ("something spicy under 300", False),
+        ("ise do plate kar do", True),
         ("ok", None),
         ("D0001", None),
     ],

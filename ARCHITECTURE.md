@@ -328,7 +328,7 @@ All of these are code, and apply to REST, MCP and Genie alike.
 |---|---|---|
 | Allergy or diet | no overlap with the profile's allergens; an unknown diet allows nothing | search, menu, add, preview, place |
 | Ordering without consent | confirmation id, single use, tied to the exact cart | place |
-| Spending too much | second yes above ₹2,000, the budget or a limit stated in chat | preview, place |
+| Spending too much | second yes above ₹2,000, the budget or a limit stated in chat; only the user's own words can loosen that limit | preview, place |
 | Wrong address | always copied from the profile; no tool accepts one | place |
 | Closed restaurant | `is_open: false` can't take orders | search, add, preview, place |
 | Wrong city | only restaurants in the user's city | search, add, preview, place |
@@ -468,7 +468,7 @@ suggests a dish we didn't offer, that card is left out.
 
 | Level | What it covers |
 |---|---|
-| Backend tests (183) | services, API, MCP, auth and the full agent loop on a real Postgres, in a throwaway schema |
+| Backend tests (185) | services, API, MCP, auth and the full agent loop on a real Postgres, in a throwaway schema |
 | Web tests (6) | stream parsing and chat events |
 | Evals (43 cases) | the dataset's 40 intents plus 3 of ours (two injections, one multi-turn edit), against the real model |
 
