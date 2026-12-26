@@ -468,7 +468,7 @@ suggests a dish we didn't offer, that card is left out.
 
 | Level | What it covers |
 |---|---|
-| Backend tests (201) | services, API, MCP, auth and the full agent loop on a real Postgres, in a throwaway schema |
+| Backend tests (202) | services, API, MCP, auth and the full agent loop on a real Postgres, in a throwaway schema |
 | Web tests (6) | stream parsing and chat events |
 | Evals (43 cases) | the dataset's 40 intents plus 3 of ours (two injections, one multi-turn edit), against the real model |
 
@@ -567,12 +567,13 @@ flowchart LR
     vercel --> render
     render --> neon[("Neon Postgres<br/>Singapore")]
     render --> gem[["Gemini API"]]
-    cron["Scheduled GitHub Action"] -- "GET /healthz" --> render
+    cron["UptimeRobot<br/>every 5 minutes"] -- "GET /livez" --> render
 ```
 
-- The ping wakes Render's free server, and it runs one small query so Neon wakes too. It's scheduled
-  every 10 minutes, but GitHub has been running it only every 4 to 8 hours, so it can't keep the
-  server awake by itself. That needs an outside pinger.
+- UptimeRobot calls `/livez` every 5 minutes to keep Render's free server awake. `/livez` doesn't touch
+  the database, so Neon can still sleep when idle: its free plan covers about 400 hours a month.
+  `/healthz` does query the database, for checking the whole service. A scheduled GitHub Action was
+  the first plan, but it runs only every 4 to 8 hours.
 - Website, backend and database are all in Singapore, because a turn makes many small queries.
 - Alembic migrations run on deploy. CI checks that they apply cleanly and match the models.
 - Login and signup limits use the address Cloudflare reports to Render, not `X-Forwarded-For`, which

@@ -1,7 +1,7 @@
 name: Keep backend awake
 
 # Render's free tier sleeps after 15 idle minutes; a cold start (~50s) would fail graders' MCP calls.
-# GitHub cron can run late, so an external pinger (UptimeRobot) on /healthz is the backup.
+# GitHub runs this only every few hours, so UptimeRobot on /livez does the real work.
 on:
   schedule:
     - cron: "*/10 * * * *"
@@ -14,9 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Ping /healthz
+      - name: Ping /livez
         env:
           RENDER_URL: ${{ secrets.RENDER_URL }}
         run: |
           if [ -z "$RENDER_URL" ]; then echo "RENDER_URL secret not set yet, skipping"; exit 0; fi
-          curl -fsS --retry 3 --retry-delay 20 --max-time 90 "$RENDER_URL/healthz"
+          curl -fsS --retry 3 --retry-delay 20 --max-time 90 "$RENDER_URL/livez"

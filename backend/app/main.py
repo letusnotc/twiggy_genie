@@ -72,9 +72,15 @@ def create_app() -> FastAPI:
     def _commerce_error(_: Request, exc: CommerceError) -> JSONResponse:
         return JSONResponse({"error": exc.code, "detail": exc.message}, status_code=exc.status)
 
+    @app.api_route("/livez", methods=["GET", "HEAD"], tags=["ops"])
+    def livez() -> dict[str, str]:
+        """For the keep-alive pinger. No database query: every 5 minutes would keep Neon awake
+        all month, and its free plan covers about 400 hours."""
+        return {"status": "ok"}
+
     @app.get("/healthz", tags=["ops"])
     def healthz(db: Session = Depends(get_db)) -> dict[str, str]:
-        db.execute(text("SELECT 1"))  # keep-alive pings also keep Neon's compute warm
+        db.execute(text("SELECT 1"))
         return {"status": "ok"}
 
     # Last, so the API routes above win; everything else (i.e. /mcp) goes to the MCP app.

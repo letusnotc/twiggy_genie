@@ -479,8 +479,8 @@ Merging to `main` deploys both. Render waits for the GitHub checks to pass and a
 migrations during its build.
 
 > [!NOTE]
-> The backend is on a free plan that sleeps when nobody uses it, so the first request after a break can
-> take about a minute.
+> The backend and database are on free plans that sleep when idle. A ping every 5 minutes keeps the
+> backend awake. If it's ever missed, the first request can take about a minute.
 
 <br>
 
