@@ -7,7 +7,10 @@ the total. It orders only after you say yes.
 You can use Genie on the web, or connect your own AI assistant to the same tools over
 [MCP](https://modelcontextprotocol.io).
 
-![Genie flow: sign up, ask for food, watch the tool calls and cart, confirm, track the order](docs/genie-flow.gif)
+[![Watch the Twiggy Genie demo video](docs/demo-poster.jpg)](https://drive.google.com/file/d/1CXIO-zGWiIwhlSQuB9kvl3gkFKOawQzi/view?usp=sharing)
+
+[Watch the demo](https://drive.google.com/file/d/1CXIO-zGWiIwhlSQuB9kvl3gkFKOawQzi/view?usp=sharing) (3 min 32 s, with subtitles). It's the real app with real Gemini. Waiting time is
+sped up, and the account and deliveries are for demonstration only.
 
 **Contents:** [What it does](#what-it-does) · [How it works](#how-it-works) ·
 [Run it locally](#run-it-locally) · [Connect an AI client](#connect-an-ai-client) ·
