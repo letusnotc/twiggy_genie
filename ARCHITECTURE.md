@@ -42,7 +42,7 @@ address, placing or cancelling an order) is enforced in Python, where a prompt c
 ## 2. System overview
 
 ```mermaid
-flowchart LR
+flowchart TD
     user(["User's browser"])
     ext(["Claude, Cursor,<br/>graders' tests"])
 
@@ -86,12 +86,12 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    mw["Middleware<br/>request id, security headers, body limit, CORS, rate limits"]
-    api["app/api<br/>auth, commerce, chat, insights, eval"]
-    mcpsrv["app/mcp_server.py<br/>12 typed tools"]
-    agent["app/agent<br/>orchestrator, gate, prompts, tools, trace, story"]
-    svc["app/services<br/>catalog, cart, orders, guardrails, insights, meals"]
-    models["app/models.py<br/>SQLAlchemy tables"]
+    mw["Middleware<br/>limits and headers"]
+    api["app/api<br/>REST and chat"]
+    mcpsrv["mcp_server.py<br/>12 typed tools"]
+    agent["app/agent<br/>Genie"]
+    svc["app/services<br/>all business rules"]
+    models["models.py<br/>tables"]
 
     mw --> api
     mw --> mcpsrv
@@ -285,12 +285,9 @@ flowchart TD
     pend -- "plain yes" --> run["Code runs the stored action<br/>no model call"]
     pend -- "plain no" --> drop["Drop it, ask what to change"]
     pend -- "anything else, or nothing waiting" --> model["Gemini reads the message<br/>and picks a tool"]
-    model --> anchor{"Anything concrete?<br/>dish, taste, price,<br/>time or my usual"}
-    anchor -- "no" --> ask["ask_user: one short question<br/>the turn ends"]
-    anchor -- "yes" --> act["Search, add to cart"]
-    act --> safe{"Would it cancel an order<br/>or empty a cart?"}
-    safe -- "yes" --> hold["Code holds it<br/>and asks first"]
-    safe -- "no" --> prev["preview_order<br/>the turn ends"]
+    model -- "nothing concrete" --> ask["Asks one short question<br/>the turn ends"]
+    model -- "a dish, taste, price,<br/>time or my usual" --> prev["Searches, fills the cart,<br/>previews; the turn ends"]
+    model -- "wants to cancel or<br/>empty something" --> hold["Code holds the call<br/>and asks first"]
 ```
 
 - **Act** when there is at least one anchor. "Something spicy" is enough: the preview is itself a
@@ -423,7 +420,8 @@ flowchart LR
     check -- "invalid reply" --> retry["Try again card"]
 ```
 
-The numbers never come from the model. If Gemini is down, the number cards still work. If it
+The written cards never supply the numbers: those come from the database, except calories and
+protein, which are labelled as LLM estimates. If Gemini is down, the number cards still work. If it
 suggests a dish we didn't offer, that card is left out.
 
 ## 13. Web app
