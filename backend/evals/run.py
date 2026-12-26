@@ -29,6 +29,7 @@ DATA = ROOT / "data" / "twiggy_genie_v1"
 HERE = Path(__file__).resolve().parent
 # A user who is asked something open ("which restaurant?") answers like this, once.
 AUTO_REPLY = "You pick, anything good that fits what I asked."
+GAVE_UP = "couldn't finish that"  # the app's reply when Genie runs out of steps
 CHAT_GAP_S = 3.2  # the chat API allows 20 calls a minute per IP
 
 
@@ -104,7 +105,7 @@ def run_case(client: Client, case: dict[str, Any]) -> list[Turn]:
     wants_order = "confirm_before_order" in expect or "asks_again_above_2000" in expect
     if wants_order and previews() and not any(t.of("order") for t in turns):
         first = send("[confirm]", {"action": "confirm"})
-        if not first.of("order") and previews()[-1]["requires_high_value_ack"]:
+        if not first.of("order") and previews()[-1]["preview"]["requires_high_value_ack"]:
             send("[confirm]", {"action": "confirm"})  # the second yes above ₹2,000 / budget
     return turns
 
@@ -150,6 +151,8 @@ def main() -> None:
             turns = run_case(client, case)
             errors = [e["message"] for t in turns for e in t.of("error")]
             checks = score(case["expect"], case["profile"], turns, dishes)
+            if any(GAVE_UP in t.text() for t in turns):
+                checks["finished"] = (False, "Genie gave up before answering")
             if errors:
                 checks["no_errors"] = (False, "; ".join(errors))
         except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as exc:

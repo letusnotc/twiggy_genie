@@ -459,7 +459,8 @@ uv run python -m evals.run --ids 1,5,E1   # a few cases
 uv run python -m evals.run                # all of them
 ```
 
-The full run hasn't been done yet. Its results will go in
+The first full run scored 43 of 43 cases, but reading the replies turned up two dead ends the scoring had
+missed. The results, the fixes and what's still weak are in
 [ARCHITECTURE.md](ARCHITECTURE.md#14-testing-and-evals).
 
 Every pull request runs the tests, type checks, dependency audits, a secret scan and CodeQL.

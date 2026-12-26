@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from app.agent.gate import is_yes
+from app.agent.gate import is_yes, stated_limit
 from app.config import get_settings
 from app.models import Conversation
 from app.schemas import address_city_conflict
@@ -176,6 +176,38 @@ async def test_chat_budget_sticks_across_previews(server: str, engine: Engine) -
         "make it two",
     )
     assert [e for e in ev if e["type"] == "preview"][0]["preview"]["requires_high_value_ack"]
+
+
+@pytest.mark.parametrize(
+    ("text", "limit"),
+    [
+        ("a dessert under 150", 150),
+        ("something spicy under ₹1,300, no peanuts", 1300),
+        ("budget is rs. 250", 250),
+        ("300 se kam mein kuch teekha", 300),
+        ("₹200 tak ka khaana", 200),
+        ("under 30 minutes please", None),
+        ("arrives within 30 min, under 300", 300),
+        ("make it 2", None),
+        ("max 2 rotis, under 300", 300),
+        ("under 500 calories", None),
+        ("8 tak bhej do", None),
+        ("under 0", None),
+    ],
+)
+def test_stated_limit(text: str, limit: int | None) -> None:
+    assert stated_limit(text) == limit
+
+
+@pytest.mark.anyio
+async def test_limit_holds_when_the_model_forgets_it(server: str, engine: Engine) -> None:
+    g = Genie(server, engine)
+    await g.say(FakeLLM(call("ask_user", question="Nothing. Idli instead?")), "a dessert under 150")
+    ev = await g.say(
+        FakeLLM(call("add_to_cart", dish_id="D0001"), call("preview_order")), "you pick"
+    )
+    p = [e for e in ev if e["type"] == "preview"][0]["preview"]
+    assert p["total"] > 150 and p["requires_high_value_ack"]
 
 
 @pytest.mark.anyio

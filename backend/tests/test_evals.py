@@ -5,8 +5,8 @@ from typing import Any
 import pytest
 from sqlalchemy import Engine
 
-from evals.run import load_cases
-from evals.scoring import Turn, score
+from evals.run import Client, load_cases, run_case
+from evals.scoring import Event, Turn, score
 
 DISHES: dict[str, dict[str, Any]] = {
     "D1": {
@@ -136,3 +136,21 @@ def test_runner_drives_a_case_end_to_end(
     checks = score(case["expect"], case["profile"], turns, run.load_dishes())
     assert checks == {"confirm_before_order": (True, ""), "diet_ok": (True, "")}
     assert run.stats_of(turns)["model_calls"] == 2  # the yes is handled in code, not by the model
+
+
+def test_runner_says_yes_twice_for_a_high_value_order() -> None:
+    class FakeClient(Client):
+        def eval_token(self, profile: dict[str, Any]) -> str:
+            return "t"
+
+        def chat(self, token: str, body: dict[str, Any]) -> list[Event]:
+            yeses.append(body.get("action") == "confirm")
+            if sum(yeses) == 2:
+                return [{"type": "order", "order": {"items": []}}]
+            preview = {"items": [], "total": 2500, "requires_high_value_ack": True}
+            return [] if yeses[-1] else [{"type": "preview", "preview": preview}]
+
+    yeses: list[bool] = []
+    case = {"text": "a feast", "profile": VEG, "expect": {"asks_again_above_2000": True}}
+    turns = run_case(FakeClient("http://x"), case)
+    assert yeses == [False, True, True] and turns[-1].of("order")

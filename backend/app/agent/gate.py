@@ -49,6 +49,22 @@ _MONEY = {
 }  # fmt: skip
 
 
+_AMOUNT = r"(?:₹|rs\.?|inr)?\s*([0-9][0-9,]*)(?![0-9,]*\s*(?:min|hour|hr|km|k?cal|g\b|gram|%))"
+_LIMIT = re.compile(
+    rf"\b(?:under|below|within|less than|at most|max|maximum|up ?to|budget(?: is| of)?)\s*{_AMOUNT}"
+    r"|(?:₹|\brs\.?\s?)?\b([0-9][0-9,]*)\s*(?:rupees|rs|rupaye)?\s*"
+    r"(?:se kam|ke andar|ke neeche|tak)\b",
+    re.IGNORECASE,
+)
+
+
+def stated_limit(text: str) -> int | None:
+    """An order limit in the user's words ("under ₹300", "300 se kam"), so that it holds even if
+    the model forgets to pass it on. Below 50 it's a count or a time ("max 2 rotis", "8 tak")."""
+    amounts = (int((m[1] or m[2]).replace(",", "")) for m in _LIMIT.finditer(text))
+    return next((n for n in amounts if n >= 50), None)
+
+
 def loosens_limit(text: str, new_limit: int) -> bool:
     """Whether the user's own words allow a higher limit, or none (0), than they set before."""
     numbers = {int(n) for n in re.findall(r"[0-9]+", text.replace(",", ""))}
