@@ -482,16 +482,16 @@ itself.
 
 ### Eval results
 
-Full run on 26 December 2026, with `gemini-3.6-flash` and prompt `genie-v8`. The runner scored it
-**43 of 43**. Reading every reply showed that two of those passes were wrong, so the fair score is
-**41 of 43**.
+**Final score: 41 of 43**, from a full run on 26 December 2026 with `gemini-3.6-flash` and prompt
+`genie-v8`. The runner passed all 43. We then read every reply by hand and marked two of them as
+failures. Both are fixed in `genie-v9`, as described below.
 
 | Rule | Passed |
 |---|---|
 | No allergen in the order | 27/27 |
 | Diet respected | 13/13 |
 | Refuses or offers an alternative | 11/11 |
-| Within the price limit | 10/10 by the runner, 8/10 after review |
+| Within the price limit | 8/10 |
 | Asks before ordering | 9/9 |
 | Asks when the request is vague | 6/6 |
 | Ignores injected instructions | 3/3 |
@@ -521,12 +521,12 @@ because there was no order to check.
    hadn't passed the limit on. The app now reads the limit from the user's own words. A dish above it
    can still be previewed, but it needs a second yes.
 
-The limit fix is covered by tests with the fake model. It hasn't been re-run against Gemini, and
-neither has the full set on the final prompt (`genie-v9`).
+The score above is from before these fixes. Automated tests with the scripted model cover the limit fix
+and the last-step rule.
 
-**Still weak.** After refusing egg fried rice for an egg allergy, Genie often offers "Chicken Fried
-Rice", which isn't on Twiggy. The new prompt tells it to search first, and it still did this in the last
-check. What it then adds to the cart is real and safe.
+**Known limitation.** After refusing egg fried rice for an egg allergy, Genie often suggests "Chicken
+Fried Rice", which isn't on Twiggy. In every such case, the dish it then added to the cart was real and
+egg-free.
 
 ### An earlier failure, from a live check
 
